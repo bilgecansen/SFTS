@@ -30,19 +30,11 @@
 # Response: Bray-Curtis dissimilarity on FOURTH-ROOT biomass -- the same scale as the
 # random-forest analysis, and the benthic convention.
 #
-# TWO HOLDOUTS, both applied at the UNIT level (every pair touching a held-out unit is
-# removed; each station-year sits in ~225 pairs, so random pair holdout would leak):
-#   LOSO       : hold out a station.
-#   train/test : split the 15 sampled years by COUNT, 8 training years (2001, 2003-2007,
-#                2011-2012) against 7 test years (2013-2019). Pairs must have both
-#                members inside one block.
-#
-# LOSO DOUBLE-COUNTING. A pair has two members, so either being held out puts the pair in
-# a test set: a pair between stations A and B is scored twice, once by the model trained
-# without A and once by the model trained without B. Cross-station (spatial) pairs are
-# therefore doubled; temporal pairs are not, since both members are the same station. The
-# two predictions are also correlated, the models sharing 14 of 16 stations. Here each
-# pair is scored ONCE, by averaging its predictions, and n reports true pair counts.
+# ONE HOLDOUT, applied at the UNIT level (every pair touching a held-out unit is removed; each
+# station-year sits in ~225 pairs, so random pair holdout would leak): the 15 sampled years are
+# split by COUNT, 8 training years (2001, 2003-2007, 2011-2012) against 7 test years
+# (2013-2019), and a pair must have both members inside one block. LOSO has been retired from
+# the workflow.
 #
 # Metric: skill = 1 - SSE / SS_obs, with SS_obs taken about the MEAN OBSERVED
 # DISSIMILARITY of the test pairs. That null matters: sampling noise puts an unknown
@@ -50,7 +42,7 @@
 # explains VARIATION in turnover rather than its absolute level. Correlation and RMSE are
 # reported alongside.
 #
-# Output: data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds -> scripts/plot_gdm_dbo.R
+# Output: data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds -> scripts/plot_figures.R (fig8, fig9)
 
 suppressMessages({
   library(gdm)
@@ -59,7 +51,8 @@ suppressMessages({
 })
 
 set.seed(1)
-base <- c("Temp", "Salinity", "integchla", "sedchla", "Ammonia", "Phosphate",
+# Phosphate excluded, as everywhere in the workflow.
+base <- c("Temp", "Salinity", "integchla", "sedchla", "Ammonia",
           "NiTriTra", "Silicate", "phigte5", "TOC", "cn")
 ICE <- "breakup"
 ENV <- c(base, ICE)
@@ -151,30 +144,13 @@ fit_predict <- function(spec, trp, tep) {
          n_train = nrow(trp), dev = m$explained)
 }
 
-# each pair scored once: average duplicate predictions (see LOSO note above)
+# each pair scored once (a pair can only appear in one block, so this is now a no-op guard)
 dedup <- function(d) d %>% group_by(pair_id) %>%
   summarise(obs = first(obs), pred = mean(pred), n_rep = n(), .groups = "drop")
 score <- function(u, n_scored) tibble(n_pairs = nrow(u), n_scored = n_scored,
   skill = 1 - sum((u$obs - u$pred)^2) / sum((u$obs - mean(u$obs))^2),
   r = suppressWarnings(cor(u$obs, u$pred)),
   rmse = sqrt(mean((u$obs - u$pred)^2)))
-
-# ======================= LOSO ==========================================================
-loso <- map(names(MODELS), function(nm) {
-  spec <- MODELS[[nm]]
-  cls_pairs <- filter(pairs_all, cls == spec$cls)
-  out <- map_dfr(sort(unique(sord$StationNme)), function(st) {
-    trp <- filter(cls_pairs, s1 != st, s2 != st)
-    tep <- filter(cls_pairs, s1 == st | s2 == st)
-    r <- fit_predict(spec, trp, tep); if (is.null(r)) return(NULL)
-    mutate(r, fold = st)
-  })
-  if (!nrow(out)) return(NULL)
-  u <- dedup(out)
-  list(summary = bind_cols(tibble(model = nm, holdout = "LOSO"), score(u, nrow(out)),
-                           tibble(mean_dev = round(mean(out$dev), 1))),
-       preds = mutate(u, model = nm, holdout = "LOSO"))
-})
 
 # ======================= TRAIN / TEST ==================================================
 tt <- map(names(MODELS), function(nm) {
@@ -189,7 +165,7 @@ tt <- map(names(MODELS), function(nm) {
        preds = mutate(u, model = nm, holdout = "Train/test"))
 })
 
-all <- c(loso, tt); all <- all[!map_lgl(all, is.null)]
+all <- tt[!map_lgl(tt, is.null)]
 res <- map_dfr(all, "summary")
 saveRDS(res, "data/gdm_dbo_results.rds")
 saveRDS(map_dfr(all, "preds") %>%
@@ -202,6 +178,4 @@ cat(sprintf("%-18s %-12s %8s %9s %8s %8s %8s\n",
 pwalk(res, function(model, holdout, n_pairs, n_scored, skill, r, rmse, mean_dev)
   cat(sprintf("%-18s %-12s %8d %9d %+8.3f %+8.3f %8.3f\n",
       model, holdout, n_pairs, n_scored, skill, r, rmse)))
-cat("\n(n scored > n pairs under LOSO = cross-station pairs tested in two folds;\n",
-    " predictions averaged so each pair contributes once)\n")
 cat("\nsaved -> data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds\n")

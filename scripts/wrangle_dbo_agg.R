@@ -1,12 +1,19 @@
-# Response tables for the biological-aggregation ladder.
+# Response tables for the biological-aggregation ladder, plus family richness.
 #
-#   family   57 families            data/dbo_resp_family.rds
-#   class     8 classes             data/dbo_resp_class.rds
-#   total     1 series (TotGC)      data/dbo_resp_total.rds
+#   family     57 families            data/dbo_resp_family.rds
+#   class       8 classes             data/dbo_resp_class.rds
+#   total       1 series (TotGC)      data/dbo_resp_total.rds
+#   richness    1 series (count)      data/dbo_resp_richness.rds
 #
-# All three sit on the SAME 16 station x 15 year grid (226 station-years) produced by
+# All four sit on the SAME 16 station x 15 year grid (226 station-years) produced by
 # scripts/wrangle_dbo_data.R, so the only thing that changes up the ladder is the
 # taxonomic grain.
+#
+# RICHNESS is alpha diversity: the number of families with biomass > 0 in the station-year's
+# grab, counted over ALL 226 family columns of data/data_family_bio.rds -- not the 57 gated
+# families, which are a prevalence-filtered subset chosen for the biomass models. The CLASS
+# workbook that TotGC comes from carries no family information, so richness is counted from the
+# family table, joined on uniqueID like the class table. Range 17-49, median 36, skew -0.24.
 #
 # JOIN KEY. Class biomass comes from the NOAA CLASS workbook, joined on uniqueID via
 # data/dbo_grabkey.rds rather than on StationNme + DataYear: 21 station-years have two
@@ -82,6 +89,25 @@ tot <- cw %>% transmute(StationNme, DataYear, DBOreg, taxon = "Total", biomass =
 stopifnot(nrow(gate(tot)) == nrow(tot))
 saveRDS(tot, "data/dbo_resp_total.rds")
 
+# ---- richness: families present per station-year ----------------------------------------
+fb <- readRDS("data/data_family_bio.rds")
+META <- c("CruiseID", "StationNum", "StationNme", "uniqueID", "DataYear", "DataDate",
+          "Latitude", "Longitude")
+fcols <- setdiff(names(fb), META)
+stopifnot(all(sapply(fb[fcols], is.numeric)), !anyNA(fb[fcols]), !anyDuplicated(fb$uniqueID),
+          all(key$uniqueID %in% fb$uniqueID))
+ric <- fb %>% select(uniqueID, all_of(fcols)) %>%
+  inner_join(key, by = "uniqueID") %>%
+  transmute(StationNme, DataYear, DBOreg, taxon = "Richness",
+            richness = rowSums(across(all_of(fcols)) > 0))
+stopifnot(nrow(ric) == nrow(key))
+# every gated family present is also counted, so richness >= the gated count
+stopifnot(all(inner_join(ric, fam %>% group_by(StationNme, DataYear) %>%
+                           summarise(n57 = sum(biomass > 0), .groups = "drop"),
+                         by = c("StationNme", "DataYear")) %>%
+                with(richness >= n57)))
+saveRDS(ric, "data/dbo_resp_richness.rds")
+
 # ---- report ---------------------------------------------------------------------------
 report <- function(d, lab) cat(sprintf(
   "%-7s %3d taxa | %5d rows | %d station-years | %5.1f%% zeros\n",
@@ -102,4 +128,8 @@ cls_all %>% group_by(StationNme, DataYear) %>%
 cat(sprintf("\nfamily sum / TotGC: median %.3f\n",
     median((fam %>% group_by(StationNme, DataYear) %>% summarise(s = sum(biomass), .groups="drop") %>%
             inner_join(tot, by = c("StationNme","DataYear")) %>% mutate(r = s/biomass))$r)))
-cat("\nsaved -> data/dbo_resp_{family,class,total}.rds\n")
+z <- ric$richness
+cat(sprintf("\nrichness: %d families counted | %d station-years | %d-%d, median %g, skew %+.2f\n",
+            length(fcols), nrow(ric), min(z), max(z), median(z),
+            mean((z - mean(z))^3) / sd(z)^3))
+cat("\nsaved -> data/dbo_resp_{family,class,total,richness}.rds\n")
