@@ -42,7 +42,7 @@
 # explains VARIATION in turnover rather than its absolute level. Correlation and RMSE are
 # reported alongside.
 #
-# Output: data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds -> scripts/plot_figures.R (fig8, fig9)
+# Output: data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds -> scripts/plot_figures.R (fig7, fig8)
 
 suppressMessages({
   library(gdm)

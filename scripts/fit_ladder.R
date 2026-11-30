@@ -43,8 +43,7 @@
 # alone drove the total-rung global trajectory to -6.58; clamped it is -0.28.
 #
 # PHOSPHATE IS EXCLUDED from every model. Its test values run to 11.6 training standard
-# deviations beyond the training maximum, GDM shrank its I-spline to exactly zero, and it was
-# the largest negative SHAP contribution to the global trajectory. Three methods, one verdict.
+# deviations beyond the training maximum, and GDM shrank its I-spline to exactly zero.
 #
 # breakup enters the svc model only, temporal components only. Between stations the ice
 # variables correlate 0.77-0.97 with each other and 0.99 with latitude, so a spatial ice term

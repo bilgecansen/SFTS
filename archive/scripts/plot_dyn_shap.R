@@ -1,3 +1,7 @@
+# ARCHIVED 2026-11-30: SHAP was removed from the analysis. This was paper fig5 (SHAP attribution
+# of prediction skill); its code matched the fig5 section of scripts/plot_figures.R at a3f09f3.
+# Outputs now go to archive/.
+#
 # SHAP attribution of the global and regional trajectory skill, dynamic model, total biomass.
 #
 # An exact alternative to permutation importance (that version is in archive/scripts/,
@@ -45,7 +49,7 @@
 # carry station identity so the environmental variables no longer have to, and the panels
 # below score whether that trade pays off trajectory by trajectory.
 #
-# Output: figures/fig4.{png,pdf}, data/dyn_shap.rds
+# Output: archive/figures/dyn_shap.{png,pdf}, archive/data/dyn_shap.rds
 
 suppressMessages({ library(tidyverse); library(ranger); library(treeshap) })
 
@@ -105,7 +109,7 @@ res <- c(list(Global = attribute(g_global, rep(TRUE, nrow(te)))),
 
 sk  <- map_dbl(res, "skill")
 imp <- imap_dfr(res, ~ tibble(panel = .y, var = TERMS, contrib = .x$contrib))
-saveRDS(list(contrib = imp, skill = sk), "data/dyn_shap.rds")
+saveRDS(list(contrib = imp, skill = sk), "archive/data/dyn_shap.rds")
 
 cat("skill by panel (the contributions sum to these):\n")
 print(round(sk, 3))
@@ -212,9 +216,9 @@ cat(sprintf("\nskill box %.1f x %.1f mm; clearance %s mm\n", box_mm[["w"]], box_
             paste(sprintf("%.1f", lab$clear_mm), collapse = " / ")))
 }
 
-ggsave("figures/fig4.png", g, width = W, height = H, units = "mm", dpi = 300)
-ggsave("figures/fig4.pdf", g, width = W, height = H, units = "mm")
-cat("\nsaved -> figures/fig4.png\n\n")
+ggsave("archive/figures/dyn_shap.png", g, width = W, height = H, units = "mm", dpi = 300)
+ggsave("archive/figures/dyn_shap.pdf", g, width = W, height = H, units = "mm")
+cat("\nsaved -> archive/figures/dyn_shap.png\n\n")
 
 print(as.data.frame(imp %>% mutate(variable = NICE[var]) %>%
   arrange(factor(panel, PANELS), desc(contrib)) %>%

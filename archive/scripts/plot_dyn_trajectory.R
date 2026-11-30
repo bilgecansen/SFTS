@@ -1,3 +1,7 @@
+# ARCHIVED 2026-11-30: the post-hoc reduced covariate set was dropped. This was paper fig6
+# (calibrated dynamic RF predictions); the paper figure now uses the full covariate set.
+# Outputs now go to archive/.
+#
 # Global and regional trajectory components of total biomass, observed and predicted by the
 # DYNAMIC model, across the training and test blocks.
 #
@@ -54,7 +58,7 @@
 # exactly zero, and it carried the largest negative SHAP contribution to the global
 # trajectory.
 #
-# Output: figures/fig5.{png,pdf} (trajectory and mean series side by side, one row per panel)
+# Output: archive/figures/dyn_rf_calibrated.{png,pdf} (trajectory and mean series side by side, one row per panel)
 
 suppressMessages({ library(tidyverse); library(ranger) })
 
@@ -174,9 +178,9 @@ g5 <- wrap_plots(unlist(lapply(PAN, function(pn)
   plot_annotation(title = "Calibrated dynamic RF predictions",
                   theme = theme(plot.title = element_text(size = 11))) &
   theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
-ggsave("figures/fig5.png", g5, width = 180, height = 210, units = "mm", dpi = 300)
-ggsave("figures/fig5.pdf", g5, width = 180, height = 210, units = "mm")
-cat("saved -> figures/fig5.png\n")
+ggsave("archive/figures/dyn_rf_calibrated.png", g5, width = 180, height = 210, units = "mm", dpi = 300)
+ggsave("archive/figures/dyn_rf_calibrated.pdf", g5, width = 180, height = 210, units = "mm")
+cat("saved -> archive/figures/dyn_rf_calibrated.png\n")
 
 cat("\n=== fig5 prediction skill (test block, plotted series) ===\n")
 print(as.data.frame(tibble(panel = PAN,
