@@ -11,6 +11,7 @@
 #         data/dbo_env.csv                     breakup, via setup_env()
 # Output  data/alpha_richness_preds.rds        test-block predictions: station-year x model
 #         data/alpha_richness_skill.rds        four-component skill per model
+#         data/alpha_richness_shap_rf_dynamic.rds  TreeSHAP values of rf_dynamic, test block (figS4)
 #
 # Models, gates and skill are defined in scripts/functions.R.
 
@@ -20,3 +21,4 @@ E <- setup_env()
 d <- rd("dbo_richness.csv") %>% mutate(taxon = "Richness")
 res <- fit_response(d, rung = "richness", col = "richness", resp = identity, E = E)
 save_response(res, "alpha_richness")
+save_shap(shap_rf_dynamic(d, col = "richness", resp = identity, E = E), "alpha_richness")

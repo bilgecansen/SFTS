@@ -55,11 +55,11 @@ for f in scripts/0*_*.R; do Rscript "$f"; done
 | `01_wrangle_dbo_decomp_traintest.R` | splits the years into training (2000–2012, 131 station-years) and test (2013–2019, 111) and decomposes each environmental variable within each block into spatial, global, regional and residual parts | `data/decomp_dbo_traintest.rds` |
 | `02_fit_family_biomass.R` | family biomass through the five models | `data/family_biomass_{preds,skill}.rds` |
 | `03_fit_class_biomass.R` | class biomass through the five models | `data/class_biomass_{preds,skill}.rds` |
-| `04_fit_total_biomass.R` | total biomass through the five models | `data/total_biomass_{preds,skill}.rds` |
-| `05_fit_alpha_richness.R` | family richness through the five models | `data/alpha_richness_{preds,skill}.rds` |
+| `04_fit_total_biomass.R` | total biomass through the five models; SHAP values of the dynamic random forest on the test years | `data/total_biomass_{preds,skill,shap_rf_dynamic}.rds` |
+| `05_fit_alpha_richness.R` | family richness through the five models; SHAP values of the dynamic random forest on the test years | `data/alpha_richness_{preds,skill,shap_rf_dynamic}.rds` |
 | `06_fit_beta_richness.R` | community turnover with generalized dissimilarity models | `data/beta_richness_{preds,results}.rds` |
 | `07_randomization_test.R` | tests every value in figure 2 against its winning model refitted on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test.rds` |
-| `08_plot_figures.R` | draws figures 1–5 and supplementary figure S1 from the saved results; fits nothing | `figures/fig1`–`fig5`, `figures/figS1` (`.png`, `.pdf`) |
+| `08_plot_figures.R` | draws figures 1–5 and supplementary figures S1–S4 from the saved results; fits nothing | `figures/fig1`–`fig5`, `figures/figS1`–`figS4` (`.png`, `.pdf`) |
 | `functions.R` | model code shared by scripts 02–05; sourced, not run on its own | — |
 
 `08_plot_figures.R` can draw a subset: `Rscript scripts/08_plot_figures.R 2 S1` draws figures 2 and S1.
@@ -93,10 +93,13 @@ The five models differ only in how the environment enters:
 | 4 | trajectories, best model per panel from figure 2: global trajectory of family richness, DBO 1 and DBO 2 regional trajectories of total biomass; observed in every year, predicted in the test years |
 | 5 | community turnover, observed vs predicted: spatial by region pair, temporal by region (3 × 3) |
 | S1 | bias of each model, as a percentage of the observed mean (supplementary) |
+| S2 | total biomass: prediction skill of all five models in every part of the decomposition; axis cut at −0.2 (supplementary) |
+| S3 | total biomass: SHAP attribution of the dynamic random forest's prediction skill to each variable, in every part of the decomposition (supplementary) |
+| S4 | family richness: as S3 (supplementary) |
 
 ## Requirements
 
-R with the packages `tidyverse`, `ranger`, `mgcv`, `gdm`, `vegan`, `sf`, `rnaturalearth`, `rnaturalearthdata` and `patchwork`.
+R with the packages `tidyverse`, `ranger`, `mgcv`, `treeshap`, `gdm`, `vegan`, `sf`, `rnaturalearth`, `rnaturalearthdata` and `patchwork`.
 
 ## Other folders
 

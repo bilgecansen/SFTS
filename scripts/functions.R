@@ -59,7 +59,7 @@
 # error and of the observations, giving the abundance distribution and the global, regional and
 # station trajectories; skill = 1 - SSE / SS_obs per component, pooled over taxa.
 
-suppressMessages({ library(tidyverse); library(ranger); library(mgcv) })
+suppressMessages({ library(tidyverse); library(ranger); library(mgcv); library(treeshap) })
 
 set.seed(1)
 NTREE <- 2000
@@ -256,6 +256,37 @@ skill_of <- function(preds) preds %>% group_split(rung, holdout, model) %>% map_
     tibble(rung = x$rung[1], holdout = x$holdout[1], model = x$model[1],
            component = CLABS[[k]], skill = 1 - sum(r[[sub("^o","e",k)]]) / sum(r[[k]])))
 })
+
+# ---- SHAP values of the dynamic forest on the test block ------------------------------------------
+# TreeSHAP of rf_dynamic for every test row of a single-series response (total biomass, richness):
+# the same forest fit_response() fits (same rows, terms, seed and trees), so p equals the saved
+# rf_dynamic prediction. Background = the training rows. Each prediction splits exactly into a
+# baseline plus one value per feature, p = base + sum(phi). Drawn as figS3 and figS4.
+shap_rf_dynamic <- function(d, col, resp, E) {
+  terms <- E$TM$rf_dynamic
+  tt <- prep_response(d, col, resp, E)
+  tr <- tt$tr; te <- tt$te
+  stopifnot(nlevels(tr$taxon) == 1)
+  m <- ranger(as.formula(paste("resp ~", paste(terms, collapse = " + "))),
+              data = tr, num.trees = NTREE, seed = 1, num.threads = 0)
+  p <- as.numeric(predict(m, data = as.data.frame(te))$predictions)
+  sh <- as.matrix(treeshap(ranger.unify(m, as.data.frame(tr[terms])), as.data.frame(te[terms]),
+                           verbose = FALSE)$shaps)[, terms, drop = FALSE]
+  base <- p - rowSums(sh)
+  stopifnot(diff(range(base)) < 1e-8)                 # one baseline for the whole test block
+  as_tibble(sh) %>%
+    mutate(stn = te$StationNme, DBOreg = te$DBOreg, year = te$DataYear, y = te$resp, p = p,
+           base = base) %>%
+    pivot_longer(all_of(terms), names_to = "feature", values_to = "phi")
+}
+
+# save data/<name>_shap_rf_dynamic.rds
+save_shap <- function(sh, name) {
+  f <- sprintf("data/%s_shap_rf_dynamic.rds", name)
+  saveRDS(sh, f)
+  cat(sprintf("saved -> %s (%d test rows x %d features)\n", f, n_distinct(paste(sh$stn, sh$year)),
+              n_distinct(sh$feature)))
+}
 
 # save data/<name>_preds.rds and data/<name>_skill.rds, and print the skill table
 save_response <- function(res, name) {

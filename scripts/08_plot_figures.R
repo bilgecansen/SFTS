@@ -1,4 +1,4 @@
-# Paper figures 1-5 and supplementary figure S1, all in one script.
+# Paper figures 1-5 and supplementary figures S1-S4, all in one script.
 #
 #   fig1   study area map                                  (formerly scripts/plot_dbo_map.R)
 #   fig2   skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
@@ -7,6 +7,9 @@
 #                                                           biomass DBO 1 and DBO 2)
 #   fig5   community turnover predictions (GDM), 3 x 3     (formerly scripts/plot_gdm_dbo.R)
 #   figS1  bias, percent of the observed mean (supplementary; formerly scripts/plot_dbo_bias.R)
+#   figS2  total biomass, skill of all five models per fig2 cell (supplementary)
+#   figS3  SHAP attribution of RF dynamic's skill, total biomass (supplementary)
+#   figS4  SHAP attribution of RF dynamic's skill, family richness (supplementary)
 #
 # 2026-12-01: figures renumbered. The bias figure became supplementary figS1. The former fig5
 # (total biomass trajectories) and fig6 (family richness) were merged into fig4, and the former
@@ -22,8 +25,8 @@
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED HERE. Inputs are data/dbo_env.csv (fig1) and the results written by scripts
-# 02-07: the test-block predictions and skill of each response, the randomization test, and the
-# GDM pair predictions.
+# 02-07: the test-block predictions and skill of each response, the RF dynamic SHAP values of
+# total biomass and richness, the randomization test, and the GDM pair predictions.
 #
 # Goldfinch palette throughout: the gold ramp #E09A42 / #A26F30 / #68481F (CIE L* 69/51/33),
 # off-white #F2F0EF, brown #977F5C, black ink. Family richness, a different response from the
@@ -32,9 +35,9 @@
 suppressMessages({ library(tidyverse); library(sf); library(rnaturalearth); library(patchwork) })
 
 args <- commandArgs(trailingOnly = TRUE)
-ALL <- c("1", "2", "3", "4", "5", "S1")
+ALL <- c("1", "2", "3", "4", "5", "S1", "S2", "S3", "S4")
 FIGS <- if (length(args)) toupper(sub("^fig", "", args, ignore.case = TRUE)) else ALL
-if (!all(FIGS %in% ALL)) stop("figures must be among 1-5 and S1")
+if (!all(FIGS %in% ALL)) stop("figures must be among 1-5 and S1-S4")
 want <- function(...) any(as.character(c(...)) %in% FIGS)
 
 # test-block predictions and skill of the four single-response scripts, stacked in their order
@@ -955,4 +958,196 @@ if (want(5)) invisible(local({
 
   print(as.data.frame(ann %>% transmute(block, panel = as.character(grp), n,
                                         r = round(r, 3), skill = round(skill, 3))), row.names = FALSE)
+}))
+
+# ==============================================================================================
+# figS2  Total biomass: prediction skill of all five models (supplementary)
+# ==============================================================================================
+#
+# fig2's cells for total biomass, with every model rather than only the best: the same
+# decomposition of the test block (abundance distribution; global and regional trajectories;
+# station trajectory) and the same skill, 1 - SSE / SS_obs. Drawn in fig2's style, with shape the
+# model and colour total biomass's.
+#
+# THE AXIS IS CUT at CUT (-0.2). A model below it is drawn at the cut, its stem broken just above
+# the cut (a gap with a break mark), and its true value printed beneath.
+#
+# The best model per cell is asserted equal to fig2's winners (data/randomization_test.rds).
+#
+# Output: figures/figS2.{png,pdf}
+
+if (want("S2")) invisible(local({
+  CUT <- -0.2
+  COL <- "#68481F"                                  # total biomass, as in fig2
+  GROUND <- "#F2F0EF"                               # fig2's ground under negative skill
+  MSHAPE <- c(rf_static = 15, rf_dynamic = 16, rf_svc = 17, gam_static = 18, gam_dynamic = 8)
+  MLAB   <- c(rf_static = "RF static", rf_dynamic = "RF dynamic", rf_svc = "RF decomposed",
+              gam_static = "GAM static", gam_dynamic = "GAM dynamic")
+
+  p <- readRDS("data/total_biomass_preds.rds") %>% filter(holdout == "Train/test") %>%
+    mutate(ry = paste(DBOreg, year))
+  regs <- sort(unique(p$DBOreg))
+  parts_of <- function(t) {
+    g <- function(v) {
+      f1 <- fitted(lm(v ~ factor(t$stn)))
+      f2 <- fitted(lm(v ~ factor(t$stn) + factor(t$year)))
+      f3 <- fitted(lm(v ~ factor(t$stn) + factor(t$year) + factor(t$ry)))
+      by_reg <- function(x) as.numeric(tapply(x, t$DBOreg, sum)[regs])
+      c(sum((f1 - mean(v))^2), sum((f2 - f1)^2), by_reg((f3 - f2)^2), sum((v - f3)^2))
+    }
+    tibble(part = c("ab", "tr_global", paste0("tr_", regs), "st"), e = g(t$y - t$p), o = g(t$y))
+  }
+  acc <- p %>% group_split(model) %>%
+    map_dfr(~ parts_of(.x) %>% mutate(model = .x$model[1], skill = 1 - e / o))
+
+  rt <- readRDS("data/randomization_test.rds") %>% filter(rung == "total")
+  chk <- acc %>% group_by(part) %>% slice_max(skill, n = 1, with_ties = FALSE) %>% ungroup() %>%
+    inner_join(rt, by = "part")
+  stopifnot(nrow(chk) == 6, all(chk$model.x == chk$model.y),
+            max(abs(chk$skill - chk$observed)) < 1e-9)
+  print(as.data.frame(acc %>% mutate(skill = round(skill, 3), model = MLAB[model]) %>%
+    select(model, part, skill) %>% pivot_wider(names_from = part, values_from = skill)),
+    row.names = FALSE)
+
+  LAB <- c(ab = "All regions", tr_global = "Global", tr_1 = "DBO 1", tr_2 = "DBO 2",
+           tr_3 = "DBO 3", st = "All regions")
+  XLEV <- c("All regions", "Global", "DBO 1", "DBO 2", "DBO 3")
+  TTL <- c(ab = "a  Abundance\n    distribution", tr = "b  Global and regional trajectory",
+           st = "c  Station\n    trajectory")
+  d <- acc %>%
+    mutate(panel = factor(TTL[str_sub(part, 1, 2)], TTL), x = factor(LAB[part], XLEV),
+           mshape = factor(MLAB[model], MLAB),
+           off = skill < CUT, y = pmax(skill, CUT),
+           lab = ifelse(off, sprintf("%.2f", skill), NA_character_))
+  TOP <- ceiling(max(d$skill) * 20) / 20
+  GAP <- c(CUT + 0.022, CUT + 0.048)                # where a cut stem is broken
+  dodge <- position_dodge(width = 0.75)
+
+  g <- ggplot(d, aes(x, y, group = mshape, shape = mshape)) +
+    annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0, fill = GROUND, colour = NA) +
+    geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
+    geom_linerange(aes(ymin = 0, ymax = y), position = dodge, linewidth = 1.1, colour = COL,
+                   show.legend = FALSE) +
+    # the break: a gap in the stem in the ground colour, and a slanted double stroke across it.
+    # Drawn from the full table (NA where a stem is not cut) so the dodge matches the stems.
+    geom_linerange(aes(ymin = ifelse(off, GAP[1], NA), ymax = ifelse(off, GAP[2], NA)),
+                   position = dodge, linewidth = 2.6, colour = GROUND, na.rm = TRUE,
+                   show.legend = FALSE) +
+    geom_text(aes(y = mean(GAP), label = ifelse(off, "=", NA)), angle = 30, size = 4.6,
+              colour = COL, position = dodge, na.rm = TRUE, show.legend = FALSE) +
+    geom_point(size = 3.2, position = dodge, colour = COL) +
+    geom_text(aes(y = CUT - 0.015, label = lab), position = dodge, size = 2.4, colour = "grey15",
+              angle = 90, hjust = 1, na.rm = TRUE, show.legend = FALSE) +
+    facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
+    scale_shape_manual(values = setNames(as.integer(MSHAPE), MLAB), name = "Model") +
+    scale_y_continuous(breaks = seq(CUT, 1, 0.1), labels = function(z) sprintf("%.1f", z)) +
+    coord_cartesian(ylim = c(CUT - 0.1, TOP), expand = FALSE) +
+    guides(shape = guide_legend(override.aes = list(colour = "black", size = 2.6), nrow = 1)) +
+    labs(x = NULL, y = "Skill  (1 - SSE / SS)", title = "Total biomass, all models") +
+    theme_bw(base_size = 10) +
+    theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+          panel.border = element_rect(colour = "grey55", linewidth = 0.4),
+          strip.background = element_blank(),
+          strip.text = element_text(size = 9, face = "bold", hjust = 0, vjust = 1, lineheight = 0.95),
+          axis.text.y = element_text(size = 8), axis.text.x = element_text(size = 8, colour = "grey15"),
+          legend.position = "bottom", legend.key.size = unit(3.8, "mm"),
+          legend.margin = margin(0, 0, 0, 0), legend.text = element_text(size = 8),
+          legend.title = element_text(size = 8.5), plot.title = element_text(size = 10))
+  ggsave("figures/figS2.png", g, width = 175, height = 105, units = "mm", dpi = 300)
+  ggsave("figures/figS2.pdf", g, width = 175, height = 105, units = "mm")
+  cat("saved -> figures/figS2.png\n\n")
+}))
+
+# ==============================================================================================
+# figS3, figS4  SHAP attribution of prediction skill, RF dynamic (supplementary)
+# ==============================================================================================
+#
+# How each variable moves RF dynamic's test-set skill in each of fig2's six components:
+#   figS3  total biomass       figS4  family richness
+# Panels, row by row: abundance distribution, Global, DBO 1, DBO 2, DBO 3, station trajectory.
+#
+# SHAP values come from scripts 04 and 05 (data/<response>_shap_rf_dynamic.rds): TreeSHAP of the
+# same forest as the saved rf_dynamic predictions, background = the training rows, so each test
+# prediction splits exactly into a baseline plus one value per variable, p = base + sum_j phi_j.
+# Latitude and longitude are summed into one variable.
+#
+# Every component is a linear projection g of the test block (fig2's station -> year ->
+# region:year decomposition; for a DBO panel, restricted to that band's rows), so
+# g(p) = sum_j g(phi_j) and the constant baseline drops out. The component's skill then splits
+# exactly across variables:
+#   skill = sum_j [ 2<g(y), g(phi_j)> - <g(phi_j), g(p)> ] / ||g(y)||^2
+# A positive bar moves the predicted component toward the observed one, a negative bar away.
+# The bars of a panel sum to its skill, asserted below.
+#
+# Output: figures/figS3.{png,pdf}, figures/figS4.{png,pdf}
+
+if (want("S3", "S4")) invisible(local({
+  PARTS <- c(ab = "Abundance distribution", tr_global = "Global", tr_1 = "DBO 1", tr_2 = "DBO 2",
+             tr_3 = "DBO 3", st = "Station trajectory")
+  NICE <- c(Depth = "Depth", Position = "Latitude/longitude", Temp = "Bottom temperature",
+            Salinity = "Bottom salinity", integchla = "Integrated chl a", sedchla = "Sediment chl a",
+            Ammonia = "Ammonia", NiTriTra = "Nitrite + nitrate", Silicate = "Silicate",
+            phigte5 = "Silt and clay (>=5 phi)", TOC = "Sediment TOC", cn = "Sediment C:N")
+
+  attribute <- function(name) {
+    sh <- readRDS(sprintf("data/%s_shap_rf_dynamic.rds", name)) %>%
+      mutate(var = ifelse(feature %in% c("Latitude", "Longitude"), "Position", feature))
+    stopifnot(all(sh$var %in% names(NICE)))
+    x <- sh %>% group_by(stn, DBOreg, year, y, p, base, var) %>%
+      summarise(phi = sum(phi), .groups = "drop") %>%
+      pivot_wider(names_from = var, values_from = phi)
+    vars <- intersect(names(NICE), names(x))
+    stopifnot(max(abs(x$base + rowSums(x[vars]) - x$p)) < 1e-8)
+    # the SHAP forest is the saved rf_dynamic forest
+    sv <- readRDS(sprintf("data/%s_preds.rds", name)) %>%
+      filter(holdout == "Train/test", model == "rf_dynamic")
+    m <- inner_join(select(x, stn, year, p), select(sv, stn, year, p), by = c("stn", "year"))
+    stopifnot(nrow(m) == nrow(sv), nrow(m) == nrow(x), max(abs(m$p.x - m$p.y)) < 1e-8)
+
+    reg <- as.character(x$DBOreg)
+    S <- factor(x$stn); Y <- factor(x$year); R <- factor(paste(reg, x$year))
+    q1 <- qr(model.matrix(~ S)); q2 <- qr(model.matrix(~ S + Y)); q3 <- qr(model.matrix(~ S + Y + R))
+    G <- function(v, k) {
+      f1 <- qr.fitted(q1, v); f2 <- qr.fitted(q2, v); f3 <- qr.fitted(q3, v)
+      switch(k, ab = f1 - mean(v), tr_global = f2 - f1,
+             tr_1 = (f3 - f2) * (reg == "1"), tr_2 = (f3 - f2) * (reg == "2"),
+             tr_3 = (f3 - f2) * (reg == "3"), st = v - f3)
+    }
+    map_dfr(names(PARTS), function(k) {
+      gy <- G(x$y, k); gp <- G(x$p, k); SS <- sum(gy^2)
+      skill <- 1 - sum((gy - gp)^2) / SS
+      ck <- map_dbl(vars, function(v) { gj <- G(x[[v]], k); (2 * sum(gy * gj) - sum(gj * gp)) / SS })
+      stopifnot(abs(sum(ck) - skill) < 1e-8)
+      tibble(part = k, skill = skill, var = vars, contrib = ck)
+    })
+  }
+
+  draw <- function(name, resp, stem) {
+    res <- attribute(name)
+    cat(sprintf("%s (%s): skill by component, bars sum to these\n", stem, resp))
+    print(round(setNames(distinct(res, part, skill)$skill, PARTS[distinct(res, part, skill)$part]), 3))
+    lab <- res %>% distinct(part, skill) %>%
+      mutate(t = sprintf("%s\nprediction skill %+.2f", PARTS[part], skill))
+    pd <- res %>% left_join(select(lab, part, t), by = "part") %>%
+      mutate(panel = factor(t, lab$t[match(names(PARTS), lab$part)]),
+             var = factor(NICE[var], rev(NICE[names(NICE) %in% res$var])), sign = contrib > 0)
+    g <- ggplot(pd, aes(contrib, var, fill = sign)) +
+      geom_vline(xintercept = 0, linewidth = 0.45) +
+      geom_col(width = 0.65) +
+      # one shared variable axis, named on the left column only
+      facet_wrap(~ panel, ncol = 2, scales = "free_x") +
+      scale_fill_manual(values = c(`TRUE` = "#E09A42", `FALSE` = "#977F5C"), guide = "none") +
+      labs(x = "Contribution to prediction skill", y = NULL,
+           title = sprintf("SHAP attribution of prediction skill: %s, RF dynamic", resp)) +
+      theme_bw(base_size = 9.5) +
+      theme(panel.grid.minor = element_blank(), panel.grid.major.y = element_line(linewidth = 0.25),
+            strip.background = element_rect(fill = "grey95", colour = "grey80"),
+            strip.text = element_text(size = 8.5), plot.title = element_text(size = 10.5))
+    ggsave(sprintf("figures/%s.png", stem), g, width = 180, height = 200, units = "mm", dpi = 300)
+    ggsave(sprintf("figures/%s.pdf", stem), g, width = 180, height = 200, units = "mm")
+    cat(sprintf("saved -> figures/%s.png\n\n", stem))
+  }
+
+  if (want("S3")) draw("total_biomass", "total biomass", "figS3")
+  if (want("S4")) draw("alpha_richness", "family richness", "figS4")
 }))

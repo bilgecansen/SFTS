@@ -9,6 +9,7 @@
 #         data/dbo_env.csv                     breakup, via setup_env()
 # Output  data/total_biomass_preds.rds         test-block predictions: station-year x model
 #         data/total_biomass_skill.rds         four-component skill per model
+#         data/total_biomass_shap_rf_dynamic.rds   TreeSHAP values of rf_dynamic, test block (figS3)
 #
 # Models, gates and skill are defined in scripts/functions.R.
 
@@ -18,3 +19,4 @@ E <- setup_env()
 d <- rd("dbo_class.csv") %>% filter(class == "Total") %>% rename(taxon = class)
 res <- fit_response(d, rung = "total", col = "biomass", resp = fourth, E = E)
 save_response(res, "total_biomass")
+save_shap(shap_rf_dynamic(d, col = "biomass", resp = fourth, E = E), "total_biomass")
