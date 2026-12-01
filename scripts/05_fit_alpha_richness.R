@@ -10,15 +10,46 @@
 #         data/decomp_dbo_traintest.rds        from 01, via setup_env()
 #         data/dbo_env.csv                     breakup, via setup_env()
 # Output  data/alpha_richness_preds.rds        test-block predictions: station-year x model
-#         data/alpha_richness_skill.rds        four-component skill per model
-#         data/alpha_richness_shap_rf_dynamic.rds  TreeSHAP values of rf_dynamic, test block (figS4)
+#         data/alpha_richness_skill.rds        skill per model and part, with the best model
+#         data/alpha_richness_bias.rds         bias per model
+#         data/alpha_richness_trajectories.rds observed and predicted trajectories per model (fig4)
+#         data/alpha_richness_shap_rf_dynamic.rds  TreeSHAP values of rf_dynamic, test block
+#         data/alpha_richness_shap_attribution.rds rf_dynamic's skill split by variable (figS4)
 #
-# Models, gates and skill are defined in scripts/functions.R.
+# Models, inclusion criteria and skill are defined in scripts/functions.R.
 
 source("scripts/functions.R")
 E <- setup_env()
 
-d <- rd("dbo_richness.csv") %>% mutate(taxon = "Richness")
-res <- fit_response(d, rung = "richness", col = "richness", resp = identity, E = E)
+d <- rd("dbo_richness.csv") %>%
+  mutate(taxon = "Richness")
+
+res <- fit_response(
+  d,
+  rung = "richness",
+  col = "richness",
+  resp = identity,
+  E = E
+)
+
 save_response(res, "alpha_richness")
-save_shap(shap_rf_dynamic(d, col = "richness", resp = identity, E = E), "alpha_richness")
+
+save_result(
+  trajectory_series(
+    d,
+    col = "richness",
+    resp = identity,
+    E = E,
+    preds = res$preds
+  ),
+  "alpha_richness",
+  "trajectories"
+)
+
+sh <- shap_rf_dynamic(d, col = "richness", resp = identity, E = E)
+save_result(sh, "alpha_richness", "shap_rf_dynamic")
+save_result(
+  shap_attribution(sh, res$preds),
+  "alpha_richness",
+  "shap_attribution"
+)

@@ -1,0 +1,222 @@
+---
+title: "Attributing prediction skill to environmental variables"
+subtitle: "Methods for figures S3 and S4"
+format:
+  pdf:
+    pdf-engine: pdflatex
+    number-sections: true
+  docx:
+    number-sections: true
+---
+
+# The question
+
+Figure 2 reports how well the models predict each part of the variation: the abundance
+distribution, the global trajectory, the regional trajectories and the station trajectory.
+Figures S3 and S4 ask which environmental variables are responsible. For each part, how much of
+the dynamic random forest's skill does each variable bring, and does any variable make the
+predictions worse?
+
+The answer comes in two steps. First, each prediction is split into one contribution per
+variable, using SHAP values. Second, those contributions are put through the same four-part
+decomposition used for the skill, and the skill of each part is shared out among the variables.
+Both steps are exact: the contributions add up to the prediction, and the variables' shares add
+up to the skill.
+
+# Splitting a prediction into contributions
+
+Let $\hat{y}_{it}$ be the forest's prediction for station $i$ in test year $t$. SHAP values
+write this prediction as a starting value plus one contribution for each variable:
+
+$$
+\hat{y}_{it} \;=\; \phi_{0} \;+\; \phi^{\text{depth}}_{it} \;+\; \phi^{\text{salinity}}_{it}
+\;+\; \dots \;+\; \phi^{\text{C:N}}_{it}
+\;=\; \phi_{0} + \sum_{x} \phi^{x}_{it},
+$$
+
+where $x$ runs over the twelve variables: depth, position (latitude and longitude counted
+together), and the ten environmental variables.
+
+| | |
+|:--|:--|
+| $\phi_{0}$ | the forest's average prediction over the training data: what it would predict knowing nothing about the station or the year. It is the same for every station and year. |
+| $\phi^{x}_{it}$ | how far the value of variable $x$ at station $i$ in year $t$ moves the prediction away from that average. Positive raises the prediction, negative lowers it. |
+
+Where does each contribution come from? A forest's prediction depends on all the variables at
+once, so the effect of one variable depends on what is already known about the others. SHAP
+settles this by imagining the variables revealed one at a time and recording how much the
+prediction changes when variable $x$ is revealed. Because that change depends on which variables
+came before, it is averaged over every possible order. For a random forest the average can be
+calculated exactly, tree by tree (Lundberg et al. 2020), with the training data as the
+reference. Latitude and longitude enter the forest separately; their contributions are added
+and shown as one variable.
+
+**An example.** At station SLIP1 in 2013 the forest predicts a fourth-root total biomass of
+$1.855$; the observation was $1.733$. The forest's average prediction is $\phi_{0} = 2.163$, and
+the twelve contributions explain why this station-year is predicted lower:
+
+| Variable | $\phi^{x}$ | | Variable | $\phi^{x}$ |
+|:--|--:|:--|:--|--:|
+| position | $-0.110$ | | silt and clay | $-0.012$ |
+| bottom salinity | $-0.067$ | | sediment chl *a* | $-0.010$ |
+| sediment C:N | $-0.033$ | | silicate | $+0.003$ |
+| ammonia | $-0.029$ | | nitrite + nitrate | $-0.001$ |
+| depth | $-0.026$ | | integrated chl *a* | $-0.001$ |
+| bottom temperature | $-0.021$ | | sediment TOC | $-0.001$ |
+
+The twelve add up to $-0.308$, and $2.163 - 0.308 = 1.855$, the prediction. This adding-up is
+the property the next step relies on.
+
+# Putting the contributions through the decomposition
+
+The companion methods note (*Decomposing out-of-sample prediction error*) splits any column of
+numbers, indexed by station and year, into four parts: $a_{it}[\,\cdot\,]$, the abundance
+distribution; $g_{it}[\,\cdot\,]$, the global trajectory; $r_{it}[\,\cdot\,]$, the regional
+trajectory; and $s_{it}[\,\cdot\,]$, the station trajectory. For the skill in figure 2 it is
+applied to the observations $y$ and to the predictions $\hat{y}$. Here it is also applied to the
+contributions of each variable, $\phi^{x}$, treating them as a column in their own right.
+
+Two facts make this useful.
+
+1. **The parts of a sum are the sums of the parts.** The decomposition is built from averages
+   and differences, and the average of a sum is the sum of the averages. So the global
+   trajectory of the predictions is the global trajectory of $\phi_{0}$ plus the global
+   trajectories of the twelve contributions, and the same holds for the other three parts. (On
+   a sampling grid with gaps the averages become least-squares fits, which add up in the same
+   way.)
+2. **A constant has no parts.** $\phi_{0}$ is the same at every station and in every year: no
+   station differs from another and no year from another, so all four of its parts are zero.
+
+Together they give, for the global trajectory,
+
+$$
+g_{it}[\hat{y}] \;=\; \sum_{x} g_{it}[\phi^{x}],
+$$
+
+and likewise for $a$, $r$ and $s$. The predicted global trajectory is exactly the sum of what
+each variable contributes to it: $g_{it}[\phi^{\text{salinity}}]$ is the part of the predicted
+year-to-year movement of the network that the forest owes to salinity.
+
+# Sharing out the skill
+
+Take one part, the global trajectory for example, and write for each station-year in it:
+
+| | |
+|:--|:--|
+| $O_{it}$ | the observed part, from the observations $y$ |
+| $P_{it}$ | the predicted part, from the predictions $\hat{y}$ |
+| $Q^{x}_{it}$ | variable $x$'s share of the predicted part, from its contributions $\phi^{x}$ |
+
+By the previous section, $P_{it} = \sum_{x} Q^{x}_{it}$. For a regional trajectory, only the
+station-years of that region are used, here and below.
+
+The skill of this part, as in figure 2, is
+
+$$
+\text{skill} \;=\; 1 - \frac{\sum_{i,t} \left( O_{it} - P_{it} \right)^{2}}{\sum_{i,t} O_{it}^{2}} .
+$$
+
+Multiplying out the square in the numerator,
+$\sum (O - P)^{2} = \sum O^{2} - 2 \sum O P + \sum P^{2}$, and the two $\sum O^{2}$ terms cancel
+(sums over station-years throughout):
+
+$$
+\text{skill} \;=\; \frac{2 \sum O P \;-\; \sum P^{2}}{\sum O^{2}} .
+$$
+
+Now replace $P$ by the sum of the variables' shares. Each sum in the numerator splits into one
+term per variable, $\sum O P = \sum_{x} \sum O Q^{x}$ and $\sum P^{2} = \sum_{x} \sum Q^{x} P$,
+so
+
+$$
+\text{skill} \;=\; \sum_{x} c^{x},
+\qquad
+c^{x} \;=\; \frac{2 \sum O\, Q^{x} \;-\; \sum Q^{x} P}{\sum O^{2}} .
+$$
+
+$c^{x}$ is the length of variable $x$'s bar in the figure. The bars of a panel add up to that
+panel's skill, with nothing left over.
+
+# Reading a bar
+
+The numerator of $c^{x}$ has two terms.
+
+* $\sum O\, Q^{x}$ is the **agreement** between the variable's share and the observations. It
+  is positive when the variable moves the predictions in the direction the observations moved,
+  and negative when it moves them the other way.
+* $\sum Q^{x} P$ is the variable's **share of the predicted variation**. It is subtracted, so
+  a variable that moves the predictions a lot has to move them in the right direction to come
+  out positive. Where two variables move the predictions together, the overlap is split
+  equally between them.
+
+A positive bar means the variable moves the predictions toward the observations. A negative bar
+means it moves them away, or overshoots.
+
+## A small example
+
+The global trajectory over three years, with two variables, A and B:
+
+| Year | Observed $O$ | Share of A, $Q^{A}$ | Share of B, $Q^{B}$ | Predicted $P = Q^{A} + Q^{B}$ |
+|:--|--:|--:|--:|--:|
+| 1 | $-1$ | $-0.6$ | $+0.2$ | $-0.4$ |
+| 2 | $0$ | $0$ | $-0.1$ | $-0.1$ |
+| 3 | $+1$ | $+0.6$ | $-0.1$ | $+0.5$ |
+
+The observed variation is $\sum O^{2} = 1 + 0 + 1 = 2$, and the squared error is
+$(-0.6)^{2} + 0.1^{2} + 0.5^{2} = 0.62$, so the skill is $1 - 0.62/2 = 0.69$.
+
+Variable A moves the predictions with the observations:
+$\sum O\, Q^{A} = 0.6 + 0 + 0.6 = 1.2$ and $\sum Q^{A} P = 0.24 + 0 + 0.30 = 0.54$, so
+$c^{A} = (2 \times 1.2 - 0.54)/2 = +0.93$.
+
+Variable B moves them against the observations:
+$\sum O\, Q^{B} = -0.2 + 0 - 0.1 = -0.3$ and $\sum Q^{B} P = -0.08 + 0.01 - 0.05 = -0.12$, so
+$c^{B} = (2 \times (-0.3) + 0.12)/2 = -0.24$.
+
+The two bars add up to the skill: $0.93 - 0.24 = 0.69$. Variable A on its own would have done
+better than the two together; B costs the predictions a quarter of a unit of skill.
+
+## An example from the data
+
+For the global trajectory of total biomass (figure S3), the observed variation is
+$\sum O^{2} = 0.478$, and the predicted trajectory gives $\sum O P = 0.0652$ and
+$\sum P^{2} = 0.0470$, so the skill is $(2 \times 0.0652 - 0.0470)/0.478 = 0.174$. Two of the
+twelve bars:
+
+| Variable | $\sum O\, Q^{x}$ | $\sum Q^{x} P$ | $c^{x}$ |
+|:--|--:|--:|--:|
+| bottom salinity | $+0.0718$ | $+0.0047$ | $+0.290$ |
+| integrated chl *a* | $-0.0046$ | $+0.0069$ | $-0.034$ |
+
+Salinity moves the predicted network trajectory strongly in the observed direction; integrated
+chlorophyll *a* moves it slightly the wrong way. All twelve bars add up to $0.174$.
+
+# How the parts are computed
+
+The SHAP values are calculated in scripts 04 and 05 for the test station-years, from the same
+fitted forest whose predictions are scored in figure 2. Each part is obtained by least squares
+exactly as in the companion note. For the global trajectory and one variable, the calculation
+is:
+
+```r
+shap   <- treeshap(ranger.unify(forest, training_data), test_data)$shaps
+global <- function(v) fitted(lm(v ~ station + year)) - fitted(lm(v ~ station))
+O <- global(y);  P <- global(yhat);  Q <- global(shap[, "Salinity"])
+bar <- (2 * sum(O * Q) - sum(Q * P)) / sum(O^2)
+```
+
+The plotting script checks that the bars of every panel add up to that panel's skill.
+
+# What the bars do not show
+
+* The bars describe what the fitted forest does with each variable in the test years. They are
+  not the change in skill that removing a variable and refitting the forest would produce.
+* When two variables carry much the same information, the forest can use either, and how the
+  credit is divided between them is not fixed by the data. The order of bars of similar length
+  should be read as indicative.
+
+# Reference
+
+Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R.,
+Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local explanations to global
+understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56–67.

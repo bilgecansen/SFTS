@@ -165,10 +165,10 @@ tt <- map(names(MODELS), function(nm) {
 
 all <- tt[!map_lgl(tt, is.null)]
 res <- map_dfr(all, "summary")
-saveRDS(res, "data/beta_richness_results.rds")
+saveRDS(res, "archive/data/beta_richness_results.rds")
 saveRDS(map_dfr(all, "preds") %>%
           left_join(distinct(pairs_all, pair_id, cls, regpair, kind), by = "pair_id"),
-        "data/beta_richness_preds.rds")
+        "archive/data/beta_richness_preds.rds")
 
 cat("=== GDM community turnover: predictive performance ===\n")
 cat(sprintf("%-18s %-12s %8s %9s %8s %8s %8s\n",
@@ -176,4 +176,4 @@ cat(sprintf("%-18s %-12s %8s %9s %8s %8s %8s\n",
 pwalk(res, function(model, holdout, n_pairs, n_scored, skill, r, rmse, mean_dev)
   cat(sprintf("%-18s %-12s %8d %9d %+8.3f %+8.3f %8.3f\n",
       model, holdout, n_pairs, n_scored, skill, r, rmse)))
-cat("\nsaved -> data/beta_richness_results.rds, data/beta_richness_preds.rds\n")
+cat("\nsaved -> archive/data/beta_richness_results.rds, archive/data/beta_richness_preds.rds\n")
