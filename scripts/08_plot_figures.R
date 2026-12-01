@@ -1,38 +1,46 @@
-# Paper figures 1-8, all in one script.
+# Paper figures 1-5 and supplementary figure S1, all in one script.
 #
-#   fig1  study area map                                  (formerly scripts/plot_dbo_map.R)
-#   fig2  skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
-#   fig3  bias, percent of the observed mean              (formerly scripts/plot_dbo_bias.R)
-#   fig4  abundance distribution, observed vs predicted   (total biomass, family richness)
-#   fig5  dynamic RF predictions, total biomass           (formerly scripts/plot_dyn_trajectory.R)
-#   fig6  dynamic GAM predictions, family richness
-#   fig7  GDM spatial turnover by region pair             (formerly scripts/plot_gdm_dbo.R)
-#   fig8  GDM temporal turnover                           (formerly scripts/plot_gdm_dbo.R)
+#   fig1   study area map                                  (formerly scripts/plot_dbo_map.R)
+#   fig2   skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
+#   fig3   abundance distribution, observed vs predicted   (total biomass, family richness)
+#   fig4   trajectory predictions, best model per panel    (family richness Global; total
+#                                                           biomass DBO 1 and DBO 2)
+#   fig5   community turnover predictions (GDM), 3 x 3     (formerly scripts/plot_gdm_dbo.R)
+#   figS1  bias, percent of the observed mean (supplementary; formerly scripts/plot_dbo_bias.R)
+#
+# 2026-12-01: figures renumbered. The bias figure became supplementary figS1. The former fig5
+# (total biomass trajectories) and fig6 (family richness) were merged into fig4, and the former
+# fig7 and fig8 (GDM spatial and temporal) into fig5.
 #
 # SHAP attribution and the post-hoc calibrated models were removed from the analysis on
 # 2026-11-30. Their code is in archive/scripts (plot_dyn_shap.R, plot_dyn_trajectory.R,
 # plot_richness_shap_calibrated.R) and their figures in archive/figures.
 #
-# Run from the project root. With no arguments every figure is drawn; numbers pick a subset:
-#   Rscript scripts/plot_figures.R          # all eight
-#   Rscript scripts/plot_figures.R 2 3      # fig2 and fig3 only
-# fig7 and fig8 are drawn by one section, so asking for either draws both.
+# Run from the project root. With no arguments every figure is drawn; arguments pick a subset:
+#   Rscript scripts/08_plot_figures.R          # all six
+#   Rscript scripts/08_plot_figures.R 2 S1     # fig2 and figS1 only
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
-# Inputs are the data/*.rds files written by the wrangle_*, extract_sic.R, build_ice_vars.R,
-# fit_ladder.R and fit_gdm_dbo.R scripts.
+# NOTHING IS FITTED HERE. Inputs are data/dbo_env.csv (fig1) and the results written by scripts
+# 02-07: the test-block predictions and skill of each response, the training-year predictions
+# behind fig4, and the GDM pair predictions.
 #
 # Goldfinch palette throughout: the gold ramp #E09A42 / #A26F30 / #68481F (CIE L* 69/51/33),
 # off-white #F2F0EF, brown #977F5C, black ink. Family richness, a different response from the
 # biomass rungs, is drawn in black where it shares a figure with them.
 
-suppressMessages({ library(tidyverse); library(sf); library(rnaturalearth); library(patchwork)
-                   library(ranger); library(mgcv) })
+suppressMessages({ library(tidyverse); library(sf); library(rnaturalearth); library(patchwork) })
 
 args <- commandArgs(trailingOnly = TRUE)
-FIGS <- if (length(args)) suppressWarnings(as.integer(args)) else 1:8
-if (anyNA(FIGS) || !all(FIGS %in% 1:8)) stop("figure numbers must be among 1-8")
-want <- function(...) any(c(...) %in% FIGS)
+ALL <- c("1", "2", "3", "4", "5", "S1")
+FIGS <- if (length(args)) toupper(sub("^fig", "", args, ignore.case = TRUE)) else ALL
+if (!all(FIGS %in% ALL)) stop("figures must be among 1-5 and S1")
+want <- function(...) any(as.character(c(...)) %in% FIGS)
+
+# test-block predictions and skill of the four single-response scripts, stacked in their order
+RESPONSES <- c("family_biomass", "class_biomass", "total_biomass", "alpha_richness")
+read_preds <- function() map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_preds.rds", .x)))
+read_skill <- function() map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_skill.rds", .x)))
 
 # ==============================================================================================
 # fig1  Study area map
@@ -66,7 +74,7 @@ if (want(1)) invisible(local({
   SEA <- "#F2F0EF"; LAND <- "#D5CCBE"; BROWN <- "#977F5C"
   CRS_AA <- 3338
 
-  stn <- readRDS("data/data_dbo_zeros.rds") %>%
+  stn <- read_csv("data/dbo_env.csv", show_col_types = FALSE) %>%
     group_by(StationNme, DBOreg) %>%
     summarise(Latitude = mean(Latitude), Longitude = mean(Longitude), .groups = "drop") %>%
     mutate(region = paste("DBO", DBOreg))
@@ -195,7 +203,7 @@ if (want(1)) invisible(local({
 # Main figure for the manuscript.
 #
 # For each cell -- one component, one region or aggregate, one series -- this reports the skill
-# of the BEST-PERFORMING model among the five fitted by scripts/fit_ladder.R: three random
+# of the BEST-PERFORMING model among the five fitted by scripts 02-05: three random
 # forests (static, dynamic, decomposed + Lat/Long) and two hierarchical GAMs (static, dynamic).
 # Which model wins varies by cell, is not shown on the figure, and is printed to the console.
 #
@@ -211,7 +219,8 @@ if (want(1)) invisible(local({
 # NO OFF-SCALE CUT-OFF. Every point is drawn at its true value. The axis runs from -0.15, or the
 # next 0.05 below the lowest cell if that is lower, to the next 0.05 above the highest.
 #
-# Reads data/ladder_preds.rds -- nothing is refitted, those predictions repartitioned.
+# Reads the test-block predictions of scripts 02-05 -- nothing is refitted, those predictions
+# repartitioned.
 #
 # Every part is a piece of the same four-way decomposition (station -> year -> region:year ->
 # residual) and each row's parts recombine to the canonical component, asserted below.
@@ -230,7 +239,7 @@ if (want(1)) invisible(local({
 #
 # WHAT THIS FIGURE DOES NOT SHOW is the level itself. Every component is a deviation from a
 # taxon's grand mean, so a model that is uniformly too low scores the same as one that is
-# not. That piece is figures/fig3.png, and the two together account for the whole of
+# not. That piece is figures/figS1.png, and the two together account for the whole of
 # the squared error:
 #
 #   SSE_total = n * bias^2 + SSE_abundance + SSE_global + SSE_regional + SSE_station
@@ -241,6 +250,11 @@ if (want(1)) invisible(local({
 # optimistic relative to naming a model in advance. The console output reports how much the
 # maximum exceeds the decomposed + Lat/Long forest, the natural pre-specified choice, so the
 # size of that optimism is on record.
+#
+# SIGNIFICANCE. Each cell's value was tested by scripts/07_randomization_test.R against its
+# winning model refitted on training data with the response shuffled (1000 shuffles). Cells with
+# p < 0.05 are drawn at full strength, the rest faded. The fading has no legend; the caption
+# explains it. The test's winners are asserted equal to the winners computed here.
 #
 # Output: figures/fig2.{png,pdf}
 
@@ -273,7 +287,7 @@ if (want(2)) invisible(local({
   MLAB   <- c(rf_static = "RF static", rf_dynamic = "RF dynamic", rf_svc = "RF decomposed",
               gam_static = "GAM static", gam_dynamic = "GAM dynamic")
 
-  p <- readRDS("data/ladder_preds.rds") %>%
+  p <- read_preds() %>%
     filter(holdout %in% HOLD) %>% mutate(ry = paste(DBOreg, year))
   stopifnot(setequal(unique(p$rung), RUNGS))
   regs <- sort(unique(p$DBOreg))
@@ -306,7 +320,7 @@ if (want(2)) invisible(local({
   })
 
   # the parts must recombine to the canonical components
-  old <- readRDS("data/ladder_skill.rds")
+  old <- read_skill()
   chk <- function(rg, pre, comp) {
     a <- acc %>% filter(rung == rg, holdout == "Train/test", model == "rf_svc",
                         str_starts(part, pre)) %>%
@@ -325,6 +339,13 @@ if (want(2)) invisible(local({
   # ---- best model per cell ---------------------------------------------------------------
   best <- acc %>% group_by(rung, holdout, part) %>%
     slice_max(skill, n = 1, with_ties = FALSE) %>% ungroup()
+
+  # randomization test (07): same cells, same winners
+  rt <- readRDS("data/randomization_test.rds")
+  best <- best %>% left_join(select(rt, rung, part, rt_model = model, p), by = c("rung", "part"))
+  stopifnot(!anyNA(best$p), all(best$model == best$rt_model))
+  SIGLAB <- c("p < 0.05", "not significant")
+  best <- best %>% mutate(sig = factor(ifelse(p < 0.05, SIGLAB[1], SIGLAB[2]), SIGLAB))
 
   svc <- acc %>% filter(model == "rf_svc") %>% select(rung, holdout, part, svc = skill)
   gain <- left_join(best, svc, by = c("rung", "holdout", "part")) %>% mutate(d = skill - svc)
@@ -366,7 +387,7 @@ if (want(2)) invisible(local({
     # the axis follows the data to the next 0.05 at both ends, never above -0.15 at the bottom
     TOP <- ceiling(max(d$skill) * 20) / 20
     BOT <- min(FLOOR, floor(min(d$skill) * 20) / 20)
-    g <- ggplot(d, aes(x, skill, colour = rung, group = rung, shape = mshape)) +
+    g <- ggplot(d, aes(x, skill, colour = rung, group = rung, shape = mshape, alpha = sig)) +
       # negative skill (worse than the observed mean) sits on a light grey ground
       annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0,
                fill = "#F2F0EF", colour = NA) +
@@ -377,6 +398,8 @@ if (want(2)) invisible(local({
       facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
       scale_colour_manual(values = COLS, name = NULL) +
       scale_shape_manual(values = setNames(as.integer(MSHAPE), MLAB), name = "Best model") +
+      scale_alpha_manual(values = setNames(c(1, 0.28), SIGLAB), name = "Randomization test",
+                         drop = FALSE) +
       scale_y_continuous(breaks = seq(-1, 1, 0.1),
                          labels = function(z) sprintf("%.1f", z)) +
       coord_cartesian(ylim = c(BOT, TOP)) +
@@ -384,8 +407,9 @@ if (want(2)) invisible(local({
       # model legend runs as one row beneath the panels
       guides(colour = guide_legend(override.aes = list(size = 3.4, shape = 16), order = 1,
                                    position = "inside", ncol = 1),
-             shape  = guide_legend(override.aes = list(colour = "black", size = 2.6), order = 2,
-                                   nrow = 1)) +
+             shape  = guide_legend(override.aes = list(colour = "black", size = 2.6, alpha = 1),
+                                   order = 2, nrow = 1),
+             alpha  = "none") +
       labs(x = NULL, y = "Skill  (1 - SSE / SS)") +
       theme_bw(base_size = 10) +
       theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
@@ -395,15 +419,15 @@ if (want(2)) invisible(local({
                                       lineheight = 0.95),
             axis.text.y = element_text(size = 8),
             axis.text.x = element_text(size = 8, colour = "grey15"),
-            legend.position = "bottom",
+            legend.position = "bottom", legend.box = "vertical", legend.spacing.y = unit(0.6, "mm"),
             legend.position.inside = c(0.80, 0.97), legend.justification.inside = c(1, 1),
             legend.background = element_rect(fill = alpha("white", 0.9), colour = NA),
             legend.key.size = unit(3.8, "mm"), legend.margin = margin(0, 0, 0, 0),
             legend.text = element_text(size = 8), legend.title = element_text(size = 8.5))
 
-    ggsave(sprintf("figures/%s.png", stem), g, width = width, height = 100,
+    ggsave(sprintf("figures/%s.png", stem), g, width = width, height = 105,
            units = "mm", dpi = 300)
-    ggsave(sprintf("figures/%s.pdf", stem), g, width = width, height = 100, units = "mm")
+    ggsave(sprintf("figures/%s.pdf", stem), g, width = width, height = 105, units = "mm")
     cat(sprintf("saved -> figures/%s.png\n", stem))
   }
 
@@ -414,10 +438,15 @@ if (want(2)) invisible(local({
           transmute(rung = factor(rung, RUNGS), part, skill = round(skill, 3)) %>%
           arrange(rung) %>%
           pivot_wider(id_cols = rung, names_from = part, values_from = skill)), row.names = FALSE)
+  cat("\nrandomization test p:\n")
+  print(as.data.frame(best %>%
+          transmute(rung = factor(rung, RUNGS), part, p = round(p, 3)) %>%
+          arrange(rung) %>%
+          pivot_wider(id_cols = rung, names_from = part, values_from = p)), row.names = FALSE)
 }))
 
 # ==============================================================================================
-# fig3  Bias, percent of the observed mean
+# figS1  Bias, percent of the observed mean (supplementary)
 # ==============================================================================================
 #
 # The level error: the one piece of the squared error that the main figure cannot show.
@@ -450,14 +479,14 @@ if (want(2)) invisible(local({
 # and family richness in black, as in fig2) and the point shapes match the main figure's model
 # shapes, so the two read together.
 #
-# Reads data/ladder_preds.rds. Nothing is refitted.
+# Reads the test-block predictions of scripts 02-05. Nothing is refitted.
 #
-# TRAIN/TEST ONLY: 8 training years (2001, 2003-2007, 2011-2012), 7 test years (2013-2019).
+# TRAIN/TEST ONLY: 9 training years (2000, 2001, 2003-2007, 2011-2012), 7 test years (2013-2019).
 #
-# Output: figures/fig3.{png,pdf}
+# Output: figures/figS1.{png,pdf}
 
-if (want(3)) invisible(local({
-  MIN_RESID_DF <- 15                     # the filter used by fit_ladder.R and fig2
+if (want("S1")) invisible(local({
+  MIN_RESID_DF <- 15                     # the filter used by functions.R and fig2
   RUNG_LAB <- NULL; COLS <- NULL          # set below, once the predictions are read
   # Goldfinch palette, as fig2
   PAL <- c(family = "#E09A42", class = "#A26F30", total = "#68481F", richness = "#000000")
@@ -481,7 +510,7 @@ if (want(3)) invisible(local({
               gam_static = "GAM static", gam_dynamic = "GAM dynamic")
   PT <- 3.6
 
-  p <- readRDS("data/ladder_preds.rds") %>% mutate(ry = paste(DBOreg, year))
+  p <- read_preds() %>% mutate(ry = paste(DBOreg, year))
   stopifnot(setequal(unique(p$rung), RUNGS))
   RUNG_LAB <- rung_labels(p, MIN_RESID_DF)
   COLS <- setNames(as.character(PAL[names(RUNG_LAB)]), RUNG_LAB)
@@ -549,9 +578,9 @@ if (want(3)) invisible(local({
           legend.key.size = unit(3.8, "mm"), legend.margin = margin(0, 0, 0, 0),
           legend.text = element_text(size = 8))
 
-  ggsave("figures/fig3.png", g, width = 160, height = 90, units = "mm", dpi = 300)
-  ggsave("figures/fig3.pdf", g, width = 160, height = 90, units = "mm")
-  cat("saved -> figures/fig3.png\n\n")
+  ggsave("figures/figS1.png", g, width = 160, height = 90, units = "mm", dpi = 300)
+  ggsave("figures/figS1.pdf", g, width = 160, height = 90, units = "mm")
+  cat("saved -> figures/figS1.png\n\n")
 
   cat("bias and the share of total squared error it carries\n")
   print(as.data.frame(pool %>%
@@ -568,7 +597,7 @@ if (want(3)) invisible(local({
 }))
 
 # ==============================================================================================
-# fig4  Abundance distribution, observed against predicted
+# fig3  Abundance distribution, observed against predicted
 # ==============================================================================================
 #
 # The abundance-distribution cells of fig2 as scatters, for the two single-series responses:
@@ -583,15 +612,15 @@ if (want(3)) invisible(local({
 # fitted on. The dashed line is 1:1.
 #
 # Panel titles carry the abundance-component skill (1 - SSE/SS on the station projection),
-# asserted equal to data/ladder_skill.rds.
+# asserted equal to the saved skill of scripts 04 and 05.
 #
 # Regions take fig1's colours: the gold ramp south to north.
 #
-# Reads data/ladder_preds.rds and data/ladder_skill.rds. Nothing is refitted.
+# Reads the predictions and skill of scripts 04 and 05. Nothing is refitted.
 #
-# Output: figures/fig4.{png,pdf}
+# Output: figures/fig3.{png,pdf}
 
-if (want(4)) invisible(local({
+if (want(3)) invisible(local({
   COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F")   # as fig1
   PANELS <- list(
     list(rung = "total",    model = "gam_static",  title = "Total biomass",
@@ -599,10 +628,10 @@ if (want(4)) invisible(local({
     list(rung = "richness", model = "gam_dynamic", title = "Family richness",
          what = "mean family richness"))
 
-  preds <- readRDS("data/ladder_preds.rds") %>% filter(holdout == "Train/test")
-  skill <- readRDS("data/ladder_skill.rds")
+  preds <- read_preds() %>% filter(holdout == "Train/test")
+  skill <- read_skill()
 
-  # abundance-component skill, as fit_ladder.R: first term of the sequential projection
+  # abundance-component skill, as functions.R: first term of the sequential projection
   ab_skill <- function(p) {
     ss <- function(v) anova(lm(v ~ factor(p$stn)))[["Sum Sq"]][1]
     1 - ss(p$y - p$p) / ss(p$y)
@@ -642,348 +671,206 @@ if (want(4)) invisible(local({
                     theme = theme(plot.title = element_text(size = 11))) &
     theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
 
-  ggsave("figures/fig4.png", g, width = 180, height = 100, units = "mm", dpi = 300)
-  ggsave("figures/fig4.pdf", g, width = 180, height = 100, units = "mm")
-  cat("saved -> figures/fig4.png\n\n")
+  ggsave("figures/fig3.png", g, width = 180, height = 100, units = "mm", dpi = 300)
+  ggsave("figures/fig3.pdf", g, width = 180, height = 100, units = "mm")
+  cat("saved -> figures/fig3.png\n\n")
 }))
 
 # ==============================================================================================
-# fig5  Dynamic RF predictions, total biomass
+# fig4  Trajectory predictions: family richness (Global), total biomass (DBO 1, DBO 2)
 # ==============================================================================================
 #
-# Global and regional trajectory components of total biomass, observed and predicted by the
-# DYNAMIC model, across the training and test blocks.
+# Three trajectories, observed and predicted, across the training and test blocks, one row each:
+#   Global   family richness   the global trajectory: the year effect after station means
+#   DBO 1    total biomass     the regional trajectory: that band's departure from the year effect
+#   DBO 2    total biomass     as DBO 1
+# EACH ROW SHOWS THE MODEL THAT WINS THAT CELL IN fig2: the winners are computed here from the
+# saved test-block predictions exactly as fig2 does, and each panel's label names its model.
+# Currently gam_dynamic for Global (richness) and rf_static for DBO 1 and DBO 2 (total biomass).
 #
-# The dynamic model is raw spatiotemporal values plus Depth, Latitude and Longitude -- no
-# decomposition of the environment, no ice -- with the full covariate set of the main analysis
-# (scripts/fit_ladder.R, figures/fig2.png): ten environmental terms, phosphate excluded as
-# everywhere in the workflow.
+# Left column: the component trajectory. Right column: the same model and panel as plain means
+# (the network mean for Global, the band mean for DBO 1 and DBO 2), nothing removed, so they
+# retain the level and the 2013 step that the trajectory view takes out.
 #
-#   Global panel    the global trajectory: the year effect after station means
-#   DBO panels      the regional trajectory: that band's departure from the year effect
-#
-# THE TWO HALVES ARE NOT THE SAME QUANTITY, and the dashed rule marks the boundary.
-#   2001-2012   out-of-bag predictions, so each tree predicts only rows it did not see
-#   2013-2019   ordinary predictions for a block the model never saw
-#
+# THE TWO HALVES ARE NOT THE SAME QUANTITY, and the dashed rule marks the boundary:
+#   2000-2012   training-year predictions, never from a fit that saw the row: out of bag for the
+#               forests, leave one out for the GAMs (total biomass: every model, in
+#               data/total_biomass_train_preds.rds from 04; family richness: gam_dynamic only, in
+#               data/alpha_richness_train_loo.rds from 05)
+#   2013-2019   ordinary predictions for the held-out block, data/{total_biomass,alpha_richness}_preds.rds
 # The decomposition is applied WITHIN EACH BLOCK, as the canonical analysis does, so the
-# test-block numbers reproduce the ladder. A consequence is that each half is centred on its
-# own means, so the two halves are not on a common baseline and the step at the boundary is
-# not readable from this figure.
+# test-block numbers reproduce fig2. Each half is therefore centred on its own means, and the
+# step at the boundary is not readable from the trajectory column.
 #
+# Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over 2013-2019.
 # 2002 and 2008-2010 were not sampled, so the lines break there.
 #
-# fig5's right-hand column shows the SAME model and the same panels as plain means: the
-# network and region mean series with nothing removed, so they retain the level and the
-# 2013 step that the trajectory view takes out.
-#
-# WHAT SEPARATES THE TWO COLUMNS is not one operation but two, and which dominates depends on
-# the panel. The components remove station means -- f1 IS the station fit -- and, being
-# deviations, the grand mean as well.
-#   Global panel    station deviations sum to zero across the whole network, so they cancel
-#                   out of a network-wide average and the only visible change is a shift by
-#                   the grand mean.
-#   DBO panels      two things go: the band's own level, and the network-wide year effect.
-#                   The result is a different series, not a shifted one -- a band that simply
-#                   tracks the network plots flat here however much biomass it holds.
-#
-# Output: figures/fig5.{png,pdf} (trajectory and mean series side by side, one row per panel)
+# Output: figures/fig4.{png,pdf}
 
-if (want(5)) invisible(local({
-  set.seed(1)
-  NTREE <- 2000
-  base <- c("Temp","Salinity","integchla","sedchla","Ammonia",
-            "NiTriTra","Silicate","phigte5","TOC","cn")
-  TERMS <- c("Depth", base, "Latitude", "Longitude")   # the full set, as fit_ladder.R
+if (want(4)) invisible(local({
+  MLAB <- c(rf_static = "RF static", rf_dynamic = "RF dynamic", rf_svc = "RF decomposed",
+            gam_static = "GAM static", gam_dynamic = "GAM dynamic")
+  # one row per panel: response, trajectory component, and where its predictions live
+  ROWS <- tibble(
+    key   = c("Global richness", "DBO 1 total", "DBO 2 total"),
+    resp  = c("Family richness", "Total biomass", "Total biomass"),
+    panel = c("Global", "DBO 1", "DBO 2"),
+    test  = c("alpha_richness", "total_biomass", "total_biomass"),
+    train = c("alpha_richness_train_loo", "total_biomass_train_preds", "total_biomass_train_preds"))
 
-  env <- readRDS("data/decomp_dbo_traintest.rds") %>% select(-DBOreg)
-  tot <- readRDS("data/dbo_resp_total.rds")
+  # ---- which model each row shows: the winner of that cell in fig2 -----------------------------
+  # Same computation as fig2's parts_of(): sequential station -> year -> region:year projections
+  # of the error and of the observations over the test block, skill = 1 - SSE / SS_obs.
+  PAN <- c("Global", "DBO 1", "DBO 2", "DBO 3")
+  part_skill <- function(x) {
+    ry <- paste(x$DBOreg, x$year)
+    ss <- function(v) {
+      f1 <- fitted(lm(v ~ factor(x$stn)))
+      f2 <- fitted(lm(v ~ factor(x$stn) + factor(x$year)))
+      f3 <- fitted(lm(v ~ factor(x$stn) + factor(x$year) + factor(ry)))
+      c(Global = sum((f2 - f1)^2), tapply((f3 - f2)^2, paste("DBO", x$DBOreg), sum)[PAN[-1]])
+    }
+    1 - ss(x$y - x$p) / ss(x$y)
+  }
+  ROWS$model <- pmap_chr(ROWS, function(test, panel, ...) {
+    lp <- readRDS(sprintf("data/%s_preds.rds", test)) %>% filter(holdout == "Train/test")
+    w <- lp %>% group_split(model) %>%
+      map_dfr(~ tibble(model = .x$model[1], panel = PAN, skill = part_skill(.x))) %>%
+      filter(panel == !!panel) %>% slice_max(skill, n = 1, with_ties = FALSE)
+    w$model
+  })
 
-  d <- inner_join(tot, env, by = c("StationNme", "DataYear")) %>%
-    transmute(stn = StationNme, reg = as.integer(as.character(DBOreg)), year = DataYear, set,
-              y = biomass^0.25, across(all_of(TERMS)))
-  stopifnot(nrow(d) == nrow(tot), !anyNA(d))
-
-  tr <- filter(d, set == "train"); te <- filter(d, set == "test")
-  m <- ranger(as.formula(paste("y ~", paste(TERMS, collapse = " + "))), data = tr,
-              num.trees = NTREE, seed = 1, num.threads = 0)
-  p <- bind_rows(mutate(tr, p = m$predictions),                       # out-of-bag
-                 mutate(te, p = as.numeric(predict(m, data = as.data.frame(te))$predictions))) %>%
-    mutate(ry = paste(reg, year))
-  BOUND <- (max(tr$year) + min(te$year)) / 2
-
-  # global and regional components, computed within each block
+  # ---- each row's predictions: training years, then the test block ----------------------------
   comp <- function(v, stn, yr, ry) {
     f1 <- fitted(lm(v ~ factor(stn)))
     f2 <- fitted(lm(v ~ factor(stn) + factor(yr)))
     f3 <- fitted(lm(v ~ factor(stn) + factor(yr) + factor(ry)))
     list(global = as.numeric(f2 - f1), regional = as.numeric(f3 - f2))
   }
-  cc <- p %>% group_split(set) %>% map_dfr(function(b) {
-    a <- comp(b$y, b$stn, b$year, b$ry); e <- comp(b$p, b$stn, b$year, b$ry)
-    tibble(reg = b$reg, year = b$year, set = b$set,
-           og = a$global, pg = e$global, orr = a$regional, prr = e$regional)
-  })
-
-  PAN <- c("Global", "DBO 1", "DBO 2", "DBO 3")
-  ser <- bind_rows(
-    cc %>% group_by(year, set) %>%
-      summarise(Observed = mean(og), Predicted = mean(pg), .groups = "drop") %>%
-      mutate(panel = "Global"),
-    cc %>% group_by(panel = paste("DBO", reg), year, set) %>%
-      summarise(Observed = mean(orr), Predicted = mean(prr), .groups = "drop")) %>%
-    mutate(panel = factor(panel, PAN))
-
-  # r and RMSE per panel and block, printed below. The standalone trajectory and mean-series
-  # figures this used to draw (dyn_trajectory, dyn_series) are archived; fig5 shows both.
-  fit_stats <- function(ser, PAN) {
-    mutate(ser, panel = factor(panel, PAN)) %>% group_by(panel, set) %>%
-      summarise(r = cor(Observed, Predicted), RMSE = sqrt(mean((Observed - Predicted)^2)),
-                .groups = "drop")
+  one_row <- function(key, resp, panel, test, train, model) {
+    trp <- readRDS(sprintf("data/%s.rds", train))
+    if (!model %in% trp$model)
+      stop(sprintf("%s: fig2's winner is %s, which has no training-year predictions in data/%s.rds",
+                   key, model, train))
+    p <- bind_rows(filter(trp, model == !!model) %>% mutate(set = "train"),
+                   readRDS(sprintf("data/%s_preds.rds", test)) %>%
+                     filter(holdout == "Train/test", model == !!model) %>% mutate(set = "test")) %>%
+      transmute(stn, reg = paste("DBO", DBOreg), year, set, y, p, ry = paste(reg, year))
+    cc <- p %>% group_split(set) %>% map_dfr(function(b) {
+      a <- comp(b$y, b$stn, b$year, b$ry); e <- comp(b$p, b$stn, b$year, b$ry)
+      tibble(reg = b$reg, year = b$year, set = b$set, y = b$y, p = b$p,
+             og = a$global, pg = e$global, orr = a$regional, prr = e$regional)
+    })
+    if (panel == "Global") {
+      trj <- cc %>% group_by(year, set) %>% summarise(Observed = mean(og), Predicted = mean(pg), .groups = "drop")
+      raw <- cc %>% group_by(year, set) %>% summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop")
+    } else {
+      cr  <- filter(cc, reg == panel)
+      trj <- cr %>% group_by(year, set) %>% summarise(Observed = mean(orr), Predicted = mean(prr), .groups = "drop")
+      raw <- cr %>% group_by(year, set) %>% summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop")
+    }
+    bind_rows(mutate(trj, view = "trajectory"), mutate(raw, view = "mean")) %>%
+      mutate(key = key, resp = resp, panel = panel, model = model)
   }
-
-  S1 <- fit_stats(ser, PAN)
-
-  # ---- the same panels as plain means: network and region mean series, nothing removed ----
-  raw <- bind_rows(
-    p %>% group_by(year, set) %>%
-      summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop") %>%
-      mutate(panel = "Global"),
-    p %>% group_by(panel = paste("DBO", reg), year, set) %>%
-      summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop"))
-  S2 <- fit_stats(raw, PAN)
-
-  cat("\n=== trajectory components ===\n")
-  print(as.data.frame(S1 %>% transmute(panel, block = ifelse(set == "train", "fit", "forecast"),
-                                       r = round(r, 3), RMSE = round(RMSE, 3))), row.names = FALSE)
-  cat("\n=== full series, nothing removed ===\n")
-  print(as.data.frame(S2 %>% transmute(panel, block = ifelse(set == "train", "fit", "forecast"),
-                                       r = round(r, 3), RMSE = round(RMSE, 3),
-                                       .groups = NULL)), row.names = FALSE)
-  cat("\n=== the raw series ===\n")
-  print(as.data.frame(raw %>% mutate(panel = factor(panel, c("Global","DBO 1","DBO 2","DBO 3"))) %>%
-    arrange(panel, year) %>%
-    transmute(panel, year, block = ifelse(set == "train", "fit", "forecast"),
-              observed = round(Observed, 3), predicted = round(Predicted, 3),
-              error = round(Predicted - Observed, 3))), row.names = FALSE)
-
-  # ---- fig5: one row per panel (Global, DBO 1-3), trajectory left, mean series right ----
-  # Each panel title carries its prediction skill: 1 - SSE/SS_obs on the plotted series over the
-  # test block (2013-2019), SS about that block's mean observed value. Supersedes the four
-  # presentation figures dyn_combined_{global,dbo1,dbo2,dbo3}.
-
-  # Goldfinch palette: observed the dark step of the gold ramp, predicted gold
-  OBS5 <- "#68481F"; PRD5 <- "#E09A42"
+  ser <- pmap_dfr(ROWS, one_row)
+  cat("fig4 rows use fig2's winners:",
+      paste(sprintf("%s %s", ROWS$key, ROWS$model), collapse = " | "), "\n")
 
   pred_skill <- function(s) {
     t <- filter(s, set == "test")
     1 - sum((t$Observed - t$Predicted)^2) / sum((t$Observed - mean(t$Observed))^2)
   }
 
-  panel5 <- function(s, pn, ylab) {
-    s <- filter(s, panel == pn) %>% mutate(panel = as.character(panel))
-    ttl <- sprintf("%s (prediction skill %+.2f)", pn, pred_skill(s))
-    s %>% complete(panel, year = min(d$year):max(d$year)) %>%
-      pivot_longer(c(Observed, Predicted), names_to = "series", values_to = "v") %>%
-      mutate(panel = ttl) %>%
-      ggplot(aes(year, v, colour = series)) +
+  # ---- r, RMSE and prediction skill per panel and block ------------------------------------------
+  st <- ser %>% group_by(key, view, set) %>%
+    summarise(r = cor(Observed, Predicted), RMSE = sqrt(mean((Observed - Predicted)^2)),
+              .groups = "drop") %>%
+    mutate(key = factor(key, ROWS$key), view = factor(view, c("trajectory", "mean")),
+           block = ifelse(set == "train", "fit", "forecast")) %>% arrange(key, view, desc(set))
+  cat("\n")
+  print(as.data.frame(st %>% transmute(key, view, block, r = round(r, 3), RMSE = round(RMSE, 3))),
+        row.names = FALSE)
+  cat("\nprediction skill, test block (plotted series)\n")
+  print(as.data.frame(ser %>% group_by(key, view) %>% group_modify(~ tibble(skill = round(pred_skill(.x), 3))) %>%
+    ungroup() %>% mutate(key = factor(key, ROWS$key)) %>% arrange(key) %>%
+    pivot_wider(names_from = view, values_from = skill)), row.names = FALSE)
+
+  # ---- figure: one row per panel, trajectory left, mean series right ----------------------------
+  # Goldfinch palette: observed the dark step of the gold ramp, predicted gold
+  OBS5 <- "#68481F"; PRD5 <- "#E09A42"
+  YRS <- range(ser$year)
+  BOUND <- (max(ser$year[ser$set == "train"]) + min(ser$year[ser$set == "test"])) / 2
+
+  panel5 <- function(k, v) {
+    s <- filter(ser, key == k, view == v)
+    ylab <- if (v == "trajectory") sprintf("Component trajectory\n(%s)", tolower(s$resp[1]))
+            else sprintf("Mean %s", tolower(s$resp[1]))
+    # the response is named on the y axis; the strip carries panel, model and skill
+    ttl <- sprintf("%s, %s (prediction skill %+.2f)", s$panel[1], MLAB[[s$model[1]]], pred_skill(s))
+    s %>% select(year, set, Observed, Predicted) %>% complete(year = YRS[1]:YRS[2]) %>%
+      pivot_longer(c(Observed, Predicted), names_to = "series", values_to = "val") %>%
+      mutate(strip = ttl) %>%
+      ggplot(aes(year, val, colour = series)) +
       geom_vline(xintercept = BOUND, linetype = "22", colour = "grey45", linewidth = 0.4) +
       geom_line(linewidth = 0.8, na.rm = TRUE) + geom_point(size = 1.7, na.rm = TRUE) +
-      facet_wrap(~ panel) +
+      facet_wrap(~ strip) +
       scale_colour_manual(values = c(Observed = OBS5, Predicted = PRD5), name = NULL) +
-      scale_x_continuous(breaks = seq(2002, 2018, 4), limits = range(d$year)) +
+      scale_x_continuous(breaks = seq(2002, 2018, 4), limits = YRS) +
       scale_y_continuous(expand = expansion(mult = c(0.08, 0.08))) +
       labs(x = NULL, y = ylab) +
       theme_bw(base_size = 10) +
       theme(panel.grid.minor = element_blank(),
-            strip.background = element_rect(fill = "grey95", colour = "grey80"))
+            strip.background = element_rect(fill = "grey95", colour = "grey80"),
+            strip.text = element_text(size = 8.5))
   }
 
-  g5 <- wrap_plots(unlist(lapply(PAN, function(pn)
-          list(panel5(ser, pn, "Component trajectory (total biomass)"), panel5(raw, pn, "Mean total biomass"))),
-          recursive = FALSE), ncol = 2) +
-    plot_layout(guides = "collect", axes = "collect_x", axis_titles = "collect") +
-    plot_annotation(title = "Dynamic RF predictions",
+  g5 <- wrap_plots(unlist(lapply(ROWS$key, function(k)
+          list(panel5(k, "trajectory"), panel5(k, "mean"))), recursive = FALSE), ncol = 2) +
+    plot_layout(guides = "collect", axes = "collect_x") +
+    plot_annotation(title = "Trajectory predictions",
                     theme = theme(plot.title = element_text(size = 11))) &
     theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
-  ggsave("figures/fig5.png", g5, width = 180, height = 210, units = "mm", dpi = 300)
-  ggsave("figures/fig5.pdf", g5, width = 180, height = 210, units = "mm")
-  cat("saved -> figures/fig5.png\n")
-
-  cat("\n=== fig5 prediction skill (test block, plotted series) ===\n")
-  print(as.data.frame(tibble(panel = PAN,
-    trajectory = round(map_dbl(PAN, ~ pred_skill(filter(ser, panel == .x))), 3),
-    mean_series = round(map_dbl(PAN, ~ pred_skill(filter(raw, panel == .x))), 3))),
-    row.names = FALSE)
+  ggsave("figures/fig4.png", g5, width = 180, height = 165, units = "mm", dpi = 300)
+  ggsave("figures/fig4.pdf", g5, width = 180, height = 165, units = "mm")
+  cat("saved -> figures/fig4.png\n\n")
 }))
 
 # ==============================================================================================
-# fig6  Dynamic GAM predictions, family richness
+# fig5  Community turnover predictions (GDM), 3 x 3
 # ==============================================================================================
 #
-# The network-wide (global) trajectory of family richness, observed and predicted by the
-# dynamic GAM (gam_dynamic in scripts/fit_ladder.R, the best richness model on that component)
-# with its full covariate set:
+# Community turnover (beta) from data/beta_richness_preds.rds (written by
+# scripts/06_fit_beta_richness.R), observed against predicted Bray-Curtis dissimilarity:
 #
-#   a  global trajectory, observed vs predicted
-#   b  network mean richness, observed vs predicted
+#   row 1  spatial turnover within DBO 1, DBO 2, DBO 3
+#   row 2  spatial turnover between DBO 1 - DBO 2, DBO 1 - DBO 3, DBO 2 - DBO 3
+#   row 3  temporal turnover within DBO 1, DBO 2, DBO 3
 #
-# Panels follow fig5:
-#   2001-2012   LEAVE-ONE-OUT predictions over the 115 training station-years (a GAM has no
-#               out-of-bag predictions; each row is predicted by a GAM fitted to the other 114)
-#   2013-2019   ordinary predictions for the held-out block, asserted equal to gam_dynamic's
-#               in data/ladder_preds.rds
-#   the global component is computed WITHIN each block, so each half is centred on its own
-#   means; the dashed rule marks the boundary
-#   titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over 2013-2019
+# TRAIN/TEST ONLY. Each panel's strip carries its prediction skill. No text is drawn inside the
+# panels; r, n and the pooled spatial and temporal skills are printed to the console. Drawn as
+# ONE faceted plot so all nine panels are square and aligned.
 #
-# Model settings exactly as gam_fit() in fit_ladder.R: k = 5 smooths plus s(Latitude, Longitude,
-# k = 12), select = TRUE, test covariates clamped to the training range, predictions truncated
-# at zero. Phosphate is dropped. Richness is untransformed.
-#
-# Output: figures/fig6.{png,pdf}
-
-if (want(6)) invisible(local({
-  K <- 5; KS <- 12
-  DROP <- "Phosphate"; BU <- "breakup"
-
-  # ---- data, built as fit_ladder.R builds it --------------------------------------------------
-  ice <- readRDS("data/data_sic_vars.rds") %>% select(StationNme, DataYear, all_of(BU)) %>%
-    group_by(StationNme) %>%
-    mutate(breakup = ifelse(is.na(breakup), median(breakup, na.rm = TRUE), breakup)) %>%
-    ungroup()
-  env <- readRDS("data/decomp_dbo_traintest.rds") %>%
-    select(-starts_with(paste0(DROP, "_")), -all_of(DROP)) %>%
-    inner_join(ice, by = c("StationNme", "DataYear"))
-  env <- bind_rows(filter(env, set == "train"), filter(env, set == "test"))
-  v <- setdiff(sub("_spatial$", "", grep("_spatial$", names(env), value = TRUE)), BU)
-  TERMS <- c("Depth", v)
-
-  d <- readRDS("data/dbo_resp_richness.rds") %>%
-    inner_join(select(env, -DBOreg), by = c("StationNme", "DataYear")) %>%
-    mutate(resp = richness)
-  tr <- filter(d, set == "train"); te <- filter(d, set == "test")
-
-  # fit on `dat`, clamp the new rows' covariates to its range, truncate predictions at zero
-  gam_pred <- function(dat, nd) {
-    rhs <- c(sprintf("s(%s, k=%d)", TERMS, K), sprintf("s(Latitude, Longitude, k=%d)", KS))
-    m <- bam(as.formula(paste("resp ~", paste(rhs, collapse = " + "))), data = dat,
-             method = "fREML", discrete = TRUE, select = TRUE)
-    for (k in TERMS) nd[[k]] <- pmin(pmax(nd[[k]], min(dat[[k]])), max(dat[[k]]))
-    pmax(as.numeric(predict(m, newdata = nd)), 0)
-  }
-
-  p_te <- gam_pred(tr, te)
-  ref <- readRDS("data/ladder_preds.rds") %>% filter(rung == "richness", model == "gam_dynamic")
-  cmp <- inner_join(tibble(stn = te$StationNme, year = te$DataYear, p = p_te), ref,
-                    by = c("stn", "year"), suffix = c("", "_ref"))
-  stopifnot(nrow(cmp) == nrow(ref), max(abs(cmp$p - cmp$p_ref)) < 1e-8)
-  p_loo <- map_dbl(seq_len(nrow(tr)), function(i) gam_pred(tr[-i, ], tr[i, , drop = FALSE]))
-
-  pc <- bind_rows(
-    tibble(stn = tr$StationNme, year = tr$DataYear, set = "train", y = tr$resp, p = p_loo),
-    tibble(stn = te$StationNme, year = te$DataYear, set = "test",  y = te$resp, p = p_te))
-  BOUND <- (max(tr$DataYear) + min(te$DataYear)) / 2
-
-  glob <- function(x, stn, yr) as.numeric(fitted(lm(x ~ factor(stn) + factor(yr))) -
-                                           fitted(lm(x ~ factor(stn))))
-  ser <- pc %>% group_split(set) %>% map_dfr(function(b)
-    tibble(year = b$year, set = b$set, og = glob(b$y, b$stn, b$year),
-           pg = glob(b$p, b$stn, b$year))) %>%
-    group_by(year, set) %>% summarise(Observed = mean(og), Predicted = mean(pg), .groups = "drop")
-  raw <- pc %>% group_by(year, set) %>%
-    summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop")
-  pred_skill <- function(s) {
-    t <- filter(s, set == "test")
-    1 - sum((t$Observed - t$Predicted)^2) / sum((t$Observed - mean(t$Observed))^2)
-  }
-
-  # ---- figure ---------------------------------------------------------------------------------
-  OBS <- "#68481F"; PRD <- "#E09A42"          # as fig5
-  YR <- range(d$DataYear)
-
-  theme_r <- theme_bw(base_size = 10) +
-    theme(panel.grid.minor = element_blank(),
-          strip.background = element_rect(fill = "grey95", colour = "grey80"),
-          plot.tag = element_text(face = "bold", size = 11))
-
-  series_panel <- function(s, ylab) {
-    s %>% complete(year = YR[1]:YR[2]) %>%
-      pivot_longer(c(Observed, Predicted), names_to = "series", values_to = "val") %>%
-      mutate(panel = sprintf("Global (prediction skill %+.2f)", pred_skill(s))) %>%
-      ggplot(aes(year, val, colour = series)) +
-      geom_vline(xintercept = BOUND, linetype = "22", colour = "grey45", linewidth = 0.4) +
-      geom_line(linewidth = 0.8, na.rm = TRUE) + geom_point(size = 1.7, na.rm = TRUE) +
-      facet_wrap(~ panel) +
-      scale_colour_manual(values = c(Observed = OBS, Predicted = PRD), name = NULL) +
-      scale_x_continuous(breaks = seq(2002, 2018, 4), limits = YR) +
-      scale_y_continuous(expand = expansion(mult = c(0.08, 0.08))) +
-      labs(x = NULL, y = ylab) +
-      theme_r
-  }
-
-  fig <- series_panel(ser, "Component trajectory (family richness)") + series_panel(raw, "Mean family richness") +
-    plot_layout(guides = "collect") +
-    plot_annotation(title = "Dynamic GAM predictions", tag_levels = "a",
-                    theme = theme(plot.title = element_text(size = 11))) &
-    theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
-
-  ggsave("figures/fig6.png", fig, width = 180, height = 90, units = "mm", dpi = 300)
-  ggsave("figures/fig6.pdf", fig, width = 180, height = 90, units = "mm")
-  cat("saved -> figures/fig6.png\n\n")
-
-  stats <- function(s, lab) s %>% group_by(set) %>%
-    summarise(r = cor(Observed, Predicted), RMSE = sqrt(mean((Observed - Predicted)^2)),
-              .groups = "drop") %>%
-    transmute(series = lab, block = ifelse(set == "train", "fit (LOO)", "forecast"),
-              r = round(r, 3), RMSE = round(RMSE, 3))
-  cat("gam_dynamic, family richness\n")
-  print(as.data.frame(bind_rows(stats(ser, "trajectory"), stats(raw, "mean series"))),
-        row.names = FALSE)
-  cat(sprintf("prediction skill, test block: trajectory %+.3f | mean series %+.3f\n\n",
-              pred_skill(ser), pred_skill(raw)))
-}))
-
-# ==============================================================================================
-# fig7 and fig8  GDM spatial and temporal turnover
-# ==============================================================================================
-#
-# All GDM figures for the DBO community-turnover analysis.
-# Reads data/gdm_dbo_preds.rds (written by scripts/fit_gdm_dbo.R) and produces the two
-# canonical figures:
-#
-#   1. figures/fig7.{png,pdf}  spatial turnover by region pair
-#   2. figures/fig8.{png,pdf}  temporal turnover
-#
-# TRAIN/TEST ONLY. LOSO has been retired from the workflow.
-#
-# Each panel title carries that panel's prediction skill, and the figure title the pooled one.
-# No text is drawn inside the panels; r and n are printed to the console.
-#
-# Why the spatial figures are split by region pair. The pooled spatial scatter is bimodal:
+# Why the spatial panels are split by region pair. The pooled spatial scatter is bimodal:
 # within-region pairs sit near Bray-Curtis 0.32, cross-region pairs near 0.49, and that
 # split alone carries much of the pooled correlation -- centring within region-pair group
-# drops r from 0.755 to 0.482. Conditioning on the
-# group shows what fine-grained ability remains: essentially all of it is within DBO 3, the
-# best-sampled band, while every cross-region group has near-zero or negative skill.
+# drops r from 0.755 to 0.482. Conditioning on the group shows what fine-grained ability
+# remains: essentially all of it is within DBO 3, the best-sampled band, while every
+# cross-region group has near-zero or negative skill.
 #
-# The temporal figure is split by region too, but into THREE panels rather than six:
-# temporal pairs are same-station by construction, so they always fall inside one band
-# and no cross-region pairs exist. The panels are the three within-region groups, so the
-# within/between contrast the spatial figure makes cannot be made here.
+# The temporal row has three panels rather than six: temporal pairs are same-station by
+# construction, so they always fall inside one band and no cross-region pairs exist.
 #
-# The spatial figure is drawn on a range computed over both models' predictions; the
-# temporal figure is drawn on its own, tighter ranges, because on the shared one its points
-# occupy a corner and most of the panel is empty. The two temporal axes are not even on the
-# same range as each other -- predictions span 0.19 to 0.38 while observations span 0.06 to
-# 0.39, which is the compression the figure is there to show. The panels are kept SQUARE
-# even so, which means the two axes carry different lengths per unit and THE 1:1 LINE IN
-# THE TEMPORAL FIGURE IS NOT AT 45 DEGREES. It is still the correct 1:1 reference and the
-# skill values are unaffected, but the apparent slope of the point cloud relative to it
-# cannot be read off by eye the way it can in the spatial figure, where the axes are equal.
-# The other consequence to keep in mind when reading the two figures together is that
-# TEMPORAL DISSIMILARITIES ARE SMALLER than spatial ones (mean 0.23 against 0.42) and the
-# temporal figure is magnified relative to the spatial one.
+# The spatial panels share one range, computed over all predictions and observations, with equal
+# axes. The temporal panels are drawn on their own, tighter ranges, because on the shared one
+# their points occupy a corner and most of the panel is empty. (Each panel's range is pinned by
+# two invisible points at the corners of its range; the scales are otherwise free.) The two
+# temporal axes are not on the same range as each other either -- predictions span 0.19 to 0.38
+# while observations span 0.06 to 0.39, which is the compression the row is there to show. The
+# panels are kept SQUARE even so, which means THE 1:1 LINE IN THE TEMPORAL ROW IS NOT AT 45
+# DEGREES. It is still the correct 1:1 reference and the skill values are unaffected, but the
+# apparent slope of the point cloud relative to it cannot be read off by eye the way it can in
+# the spatial rows. TEMPORAL DISSIMILARITIES ARE ALSO SMALLER than spatial ones (mean 0.23
+# against 0.42), so the temporal row is magnified relative to the spatial rows.
 #
 # In every panel: faint line is 1:1 (the skill reference), heavy translucent line is the
 # pooled fit within that panel. Temporal points sit systematically ABOVE the 1:1 -- observed
@@ -991,95 +878,80 @@ if (want(6)) invisible(local({
 # different years differ for reasons no environmental model can anticipate. Skill is
 # therefore scored against the mean observed dissimilarity, asking whether the model
 # explains VARIATION in turnover rather than its absolute level.
+#
+# Output: figures/fig5.{png,pdf}
 
-if (want(7, 8)) invisible(local({
+if (want(5)) invisible(local({
   glev <- c("Within DBO 1", "Within DBO 2", "Within DBO 3",
             "DBO 1 - DBO 2", "DBO 1 - DBO 3", "DBO 2 - DBO 3")
-  hlev <- "Train/test"
+  tlev <- paste("DBO", 1:3)
   # Goldfinch palette: within-region pairs gold, between-region pairs the dark step of the gold
   # ramp. Temporal pairs are same-station, so always within a region, and take the gold.
   kcols <- c("Within region" = "#E09A42", "Between regions" = "#68481F")
   kalpha <- c("Within region" = 0.5, "Between regions" = 0.35)   # gold is lighter, needs more
-  TEMP_COL <- "#E09A42"
 
-  allp <- readRDS("data/gdm_dbo_preds.rds") %>% mutate(holdout = factor(holdout, hlev))
-  rng <- range(c(allp$obs, allp$pred))          # shared by all three figures
-
+  allp <- readRDS("data/beta_richness_preds.rds") %>% filter(holdout == "Train/test")
+  rng <- range(c(allp$obs, allp$pred))          # shared by the spatial panels
   skill_of <- function(o, p) 1 - sum((o - p)^2) / sum((o - mean(o))^2)
 
-  base_layers <- function(xlim = rng, ylim = xlim) list(
-    geom_abline(slope = 1, intercept = 0,
-                colour = scales::alpha("black", 0.25), linewidth = 0.4),
-    geom_smooth(method = "lm", se = FALSE, formula = y ~ x,
-                colour = scales::alpha("black", 0.55), linewidth = 0.9),
-    coord_cartesian(xlim = xlim, ylim = ylim),
-    labs(x = "Predicted dissimilarity (Bray-Curtis)",
-         y = "Observed dissimilarity (Bray-Curtis)"),
-    theme_bw(base_size = 10),
-    theme(panel.grid.minor = element_blank(),
-          strip.background = element_rect(fill = "grey95", colour = "grey80"),
-          strip.text = element_text(size = 8.5),
-          plot.title = element_text(size = 11),
-          plot.subtitle = element_text(size = 8.5, colour = "grey30"),
-          aspect.ratio = 1))
-
-  # "<panel> (prediction skill +0.00)" for each facet level
-  skill_strip <- function(ann, key) setNames(sprintf("%s (prediction skill %+.2f)", ann[[key]],
-                                                     ann$skill), as.character(ann[[key]]))
-
-  # ---- fig7: spatial turnover by region pair ---------------------------------------------
   spat <- allp %>% filter(model == "Spatial turnover") %>%
-    mutate(regpair = factor(regpair, glev))
-
-  region_fig <- function(hold, stem, title) {
-    d <- filter(spat, holdout == hold)
-    ann <- d %>% group_by(regpair, kind) %>%
-      summarise(n = n(), r = cor(obs, pred), skill = skill_of(obs, pred), .groups = "drop")
-    cw <- d %>% group_by(regpair) %>%
-      mutate(o = obs - mean(obs), p = pred - mean(pred)) %>% ungroup()
-    cat(sprintf("%s pooled: r %+.3f, skill %+.3f | within-group centred r %+.3f\n", stem,
-                cor(d$obs, d$pred), skill_of(d$obs, d$pred), cor(cw$o, cw$p)))
-    p <- ggplot(d, aes(pred, obs)) + base_layers()[1] +
-      geom_point(aes(colour = kind, alpha = kind), size = 0.8, show.legend = FALSE) +
-      base_layers()[-1] +
-      scale_colour_manual(values = kcols) + scale_alpha_manual(values = kalpha) +
-      facet_wrap(~ regpair, nrow = 2, labeller = as_labeller(skill_strip(ann, "regpair"))) +
-      labs(title = sprintf("%s (pooled prediction skill %+.2f)", title,
-                           skill_of(d$obs, d$pred)))
-    ggsave(sprintf("figures/%s.png", stem), p, width = 190, height = 145, units = "mm", dpi = 300)
-    ggsave(sprintf("figures/%s.pdf", stem), p, width = 190, height = 145, units = "mm", dpi = 300)
-    cat(sprintf("saved -> figures/%s.png\n", stem))
-    ann %>% transmute(figure = stem, regpair, n, r = round(r, 3), skill = round(skill, 3))
-  }
-
-  out <- region_fig("Train/test", "fig7", "GDM spatial turnover by region pair, train/test")
-
-  # ---- fig8: temporal turnover, one panel per region -------------------------------------
-  tlev <- paste("DBO", 1:3)
+    mutate(block = "spatial", grp = factor(regpair, glev))
   temp <- allp %>% filter(model == "Temporal turnover") %>%
-    mutate(region = factor(sub("^Within ", "", regpair), tlev))
-  stopifnot(!anyNA(temp$region))
-  ann_t <- temp %>% group_by(region) %>%
-    summarise(n = n(), r = cor(obs, pred), skill = skill_of(obs, pred), .groups = "drop")
-  cat(sprintf("fig8 pooled: r %+.3f, skill %+.3f\n",
+    mutate(block = "temporal", grp = factor(sub("^Within ", "", regpair), tlev), kind = "Within region")
+  stopifnot(!anyNA(spat$grp), !anyNA(temp$grp), all(spat$kind %in% names(kcols)))
+  cw <- spat %>% group_by(grp) %>% mutate(o = obs - mean(obs), p = pred - mean(pred)) %>% ungroup()
+  cat(sprintf("fig5 spatial pooled: r %+.3f, skill %+.3f | within-group centred r %+.3f\n",
+              cor(spat$obs, spat$pred), skill_of(spat$obs, spat$pred), cor(cw$o, cw$p)))
+  cat(sprintf("fig5 temporal pooled: r %+.3f, skill %+.3f\n",
               cor(temp$obs, temp$pred), skill_of(temp$obs, temp$pred)))
 
+  # one facet per panel, in reading order, labelled "<what>\nprediction skill +0.00"
+  d <- bind_rows(spat, temp) %>% mutate(id = paste(block, grp))
+  ann <- d %>% group_by(block, grp, id) %>%
+    summarise(n = n(), r = cor(obs, pred), skill = skill_of(obs, pred), .groups = "drop") %>%
+    arrange(block, grp) %>%
+    mutate(what = ifelse(block == "spatial",
+                         ifelse(startsWith(as.character(grp), "Within"),
+                                sub("Within", "Spatial, within", grp),
+                                paste("Spatial,", grp)),
+                         paste("Temporal, within", grp)),
+           lab = sprintf("%s\nprediction skill %+.2f", what, skill))
+  stopifnot(nrow(ann) == 9)
+  d <- d %>% mutate(panel = factor(ann$lab[match(id, ann$id)], ann$lab))
+
+  # each panel's range: the shared range for spatial panels, padded own ranges for temporal ones
   padr <- function(v, f = 0.05) range(v) + c(-1, 1) * f * diff(range(v))
   tx <- padr(temp$pred); ty <- padr(temp$obs)
-  p3 <- ggplot(temp, aes(pred, obs)) + base_layers(tx, ty)[1] +
-    geom_point(colour = TEMP_COL, size = 0.8, alpha = kalpha[["Within region"]]) +
-    base_layers(tx, ty)[-1] +
-    scale_x_continuous(breaks = seq(0.20, 0.35, 0.05)) +   # no 0.40 tick colliding at panel edges
-    facet_wrap(~ region, nrow = 1, labeller = as_labeller(skill_strip(ann_t, "region"))) +
-    labs(title = sprintf("GDM temporal turnover (pooled prediction skill %+.2f)",
-                         skill_of(temp$obs, temp$pred)))
-  ggsave("figures/fig8.png", p3, width = 185, height = 78, units = "mm", dpi = 300)
-  ggsave("figures/fig8.pdf", p3, width = 185, height = 78, units = "mm", dpi = 300)
-  cat("saved -> figures/fig8.png\n\n")
+  pin <- ann %>% select(block, id, lab) %>%
+    mutate(pred = map(block, ~ if (.x == "spatial") rng else tx),
+           obs  = map(block, ~ if (.x == "spatial") rng else ty)) %>%
+    unnest(c(pred, obs)) %>% mutate(panel = factor(lab, ann$lab))
+  # ticks: 0.2/0.4/0.6 on the wide spatial ranges; finer on the temporal ones, with no 0.40 x tick
+  # colliding at the panel edge
+  brk_x <- function(l) if (diff(l) > 0.3) c(0.2, 0.4, 0.6) else seq(0.20, 0.35, 0.05)
+  brk_y <- function(l) if (diff(l) > 0.45) c(0.2, 0.4, 0.6) else seq(0.1, 0.4, 0.1)
 
-  print(as.data.frame(out), row.names = FALSE)
-  cat("\n")
-  print(as.data.frame(ann_t %>% transmute(figure = "fig8", region, n,
-        r = round(r, 3), skill = round(skill, 3))), row.names = FALSE)
+  g6 <- ggplot(d, aes(pred, obs)) +
+    geom_blank(data = pin) +
+    geom_abline(slope = 1, intercept = 0, colour = scales::alpha("black", 0.25), linewidth = 0.4) +
+    geom_point(aes(colour = kind, alpha = kind), size = 0.7, show.legend = FALSE) +
+    geom_smooth(method = "lm", se = FALSE, formula = y ~ x,
+                colour = scales::alpha("black", 0.55), linewidth = 0.9) +
+    scale_colour_manual(values = kcols) + scale_alpha_manual(values = kalpha) +
+    scale_x_continuous(breaks = brk_x) + scale_y_continuous(breaks = brk_y) +
+    facet_wrap(~ panel, ncol = 3, scales = "free") +
+    labs(x = "Predicted dissimilarity (Bray-Curtis)", y = "Observed dissimilarity (Bray-Curtis)",
+         title = "Community turnover predictions") +
+    theme_bw(base_size = 10) +
+    theme(panel.grid.minor = element_blank(),
+          strip.background = element_rect(fill = "grey95", colour = "grey80"),
+          strip.text = element_text(size = 8.5, lineheight = 1.05),
+          plot.title = element_text(size = 10.5),
+          aspect.ratio = 1)
+  ggsave("figures/fig5.png", g6, width = 180, height = 215, units = "mm", dpi = 300)
+  ggsave("figures/fig5.pdf", g6, width = 180, height = 215, units = "mm")
+  cat("saved -> figures/fig5.png\n\n")
+
+  print(as.data.frame(ann %>% transmute(block, panel = as.character(grp), n,
+                                        r = round(r, 3), skill = round(skill, 3))), row.names = FALSE)
 }))
-

@@ -1,8 +1,9 @@
-# DBO community turnover with Generalized Dissimilarity Modelling (GDM).
+# 06  Beta richness: community turnover with Generalized Dissimilarity Modelling (GDM).
 # Complementary to the single-taxon random-forest analysis: predicts COMPOSITIONAL
 # TURNOVER between pairs of station-years rather than one taxon's biomass.
 #
-# Family level only, 57 families (data/dbo_resp_family.rds).
+# Family level only, 57 families (data/dbo_family.csv). Sites, environment and breakup come from
+# data/dbo_env.csv.
 #
 # TWO MODELS, both ordinary GDMs, each fitted and tested on its own class of site pairs:
 #   SPATIAL TURNOVER  : pairs = same year, different station. Predictors are the 11 raw
@@ -16,23 +17,23 @@
 #                       dropped rather than fitted as inert splines (geo = FALSE).
 #
 # SEA ICE. breakup -- the day of year on which the longest continuous ice run ends, from
-# data/data_sic_vars.rds -- enters RAW alongside the in-situ variables. It needs no
+# data/dbo_env.csv -- enters RAW alongside the in-situ variables. It needs no
 # decomposition here because the pair structure already separates the two dimensions:
 # spatial pairs are same-year so only between-station differences in breakup contribute,
 # and temporal pairs are same-station so only within-station differences do. That is the
 # same separation the random-forest analysis achieves by withholding breakup_spatial.
 # SLIP1 and SLIP2 had no ice at all in 2018, so their breakup is undefined and takes the
-# station median -- two station-years of 226.
+# station median over 2001-2019 (set when dbo_env.csv was built) -- two station-years of 226.
 #
-# The environment enters RAW in both models, so the four-component decomposition built by
-# wrangle_dbo_data.R does not reach this script.
+# The environment enters RAW in both models, so the four-component decomposition does not reach
+# this script.
 #
 # Response: Bray-Curtis dissimilarity on FOURTH-ROOT biomass -- the same scale as the
 # random-forest analysis, and the benthic convention.
 #
 # ONE HOLDOUT, applied at the UNIT level (every pair touching a held-out unit is removed; each
-# station-year sits in ~225 pairs, so random pair holdout would leak): the 15 sampled years are
-# split by COUNT, 8 training years (2001, 2003-2007, 2011-2012) against 7 test years
+# station-year sits in ~240 pairs, so random pair holdout would leak): the 16 sampled years are
+# split at 2012/2013, 9 training years (2000, 2001, 2003-2007, 2011-2012) against 7 test years
 # (2013-2019), and a pair must have both members inside one block. LOSO has been retired from
 # the workflow.
 #
@@ -42,7 +43,8 @@
 # explains VARIATION in turnover rather than its absolute level. Correlation and RMSE are
 # reported alongside.
 #
-# Output: data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds -> scripts/plot_figures.R (fig7, fig8)
+# Output: data/beta_richness_results.rds, data/beta_richness_preds.rds -> scripts/08_plot_figures.R
+# (fig5)
 
 suppressMessages({
   library(gdm)
@@ -56,30 +58,26 @@ base <- c("Temp", "Salinity", "integchla", "sedchla", "Ammonia",
           "NiTriTra", "Silicate", "phigte5", "TOC", "cn")
 ICE <- "breakup"
 ENV <- c(base, ICE)
-N_TRAIN <- 8                       # number of sampled years in the training block
+CUT <- 2012                        # last training year, as in 01
 
-z <- readRDS("data/data_dbo_zeros.rds")
-
-ice <- readRDS("data/data_sic_vars.rds") %>%
-  select(StationNme, DataYear, all_of(ICE)) %>% group_by(StationNme) %>%
-  mutate(breakup = ifelse(is.na(breakup), median(breakup, na.rm = TRUE), breakup)) %>%
-  ungroup()
+# one row per station-year; breakup already carries the station median where there was no ice
+env <- read_csv("data/dbo_env.csv", show_col_types = FALSE) %>%
+  mutate(DBOreg = as.character(DBOreg))
 
 # ---- site table -----------------------------------------------------------------------
-key <- z %>% distinct(StationNme, DataYear) %>% arrange(StationNme, DataYear)
-sites <- z %>% distinct(StationNme, DataYear, .keep_all = TRUE) %>%
-  select(StationNme, DataYear, DBOreg, Latitude, Longitude, Depth, all_of(base)) %>%
-  inner_join(ice, by = c("StationNme", "DataYear"))
+key <- env %>% distinct(StationNme, DataYear) %>% arrange(StationNme, DataYear)
+sites <- env %>%
+  select(StationNme, DataYear, DBOreg, Latitude, Longitude, Depth, all_of(base), all_of(ICE))
 sord <- key %>% inner_join(sites, by = c("StationNme", "DataYear")) %>% as.data.frame()
 stopifnot(nrow(sord) == nrow(key), !anyNA(sord[ENV]))
 
 yrs <- sort(unique(sord$DataYear))
-TRAIN_YRS <- yrs[seq_len(N_TRAIN)]; TEST_YRS <- yrs[-seq_len(N_TRAIN)]
+TRAIN_YRS <- yrs[yrs <= CUT]; TEST_YRS <- yrs[yrs > CUT]
 
 # ---- community matrix, Bray-Curtis, and the pair table --------------------------------
-comm <- readRDS("data/dbo_resp_family.rds") %>% mutate(v = biomass^0.25) %>%
-  select(StationNme, DataYear, taxon, v) %>%
-  pivot_wider(names_from = taxon, values_from = v, values_fill = 0) %>%
+comm <- read_csv("data/dbo_family.csv", show_col_types = FALSE) %>% mutate(v = biomass^0.25) %>%
+  select(StationNme, DataYear, family, v) %>%
+  pivot_wider(names_from = family, values_from = v, values_fill = 0) %>%
   right_join(key, by = c("StationNme", "DataYear")) %>%
   arrange(StationNme, DataYear) %>% mutate(across(-(1:2), ~ replace_na(.x, 0)))
 stopifnot(identical(paste(comm$StationNme, comm$DataYear),
@@ -167,10 +165,10 @@ tt <- map(names(MODELS), function(nm) {
 
 all <- tt[!map_lgl(tt, is.null)]
 res <- map_dfr(all, "summary")
-saveRDS(res, "data/gdm_dbo_results.rds")
+saveRDS(res, "data/beta_richness_results.rds")
 saveRDS(map_dfr(all, "preds") %>%
           left_join(distinct(pairs_all, pair_id, cls, regpair, kind), by = "pair_id"),
-        "data/gdm_dbo_preds.rds")
+        "data/beta_richness_preds.rds")
 
 cat("=== GDM community turnover: predictive performance ===\n")
 cat(sprintf("%-18s %-12s %8s %9s %8s %8s %8s\n",
@@ -178,4 +176,4 @@ cat(sprintf("%-18s %-12s %8s %9s %8s %8s %8s\n",
 pwalk(res, function(model, holdout, n_pairs, n_scored, skill, r, rmse, mean_dev)
   cat(sprintf("%-18s %-12s %8d %9d %+8.3f %+8.3f %8.3f\n",
       model, holdout, n_pairs, n_scored, skill, r, rmse)))
-cat("\nsaved -> data/gdm_dbo_results.rds, data/gdm_dbo_preds.rds\n")
+cat("\nsaved -> data/beta_richness_results.rds, data/beta_richness_preds.rds\n")

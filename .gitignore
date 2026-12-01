@@ -12,3 +12,6 @@ prismdata/
 alt/
 .DS_Store
 **/.DS_Store
+
+# local-only build code (raw sources -> data/*.csv)
+local/
