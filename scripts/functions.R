@@ -131,22 +131,11 @@ as_static <- function(x, TM) { x[TM$sp] <- x[TM$vars]; x }
 
 # ---- the two model classes -------------------------------------------------------------------
 
-# A forest's test-block predictions. With oob_newdata, also its out-of-bag predictions for the
-# training rows: per-tree predictions on oob_newdata (for rf_static, the training rows with
-# their raw values in the _spatial slots), averaged over the trees whose bootstrap sample left
-# that row out.
-rf_fit <- function(terms, tr, te, oob_newdata = NULL) {
+# A forest's test-block predictions.
+rf_fit <- function(terms, tr, te) {
   m <- ranger(as.formula(paste("resp ~", paste(terms, collapse = " + "))),
-              data = tr, num.trees = NTREE, seed = 1, num.threads = 0,
-              keep.inbag = !is.null(oob_newdata))
-  out <- list(test = as.numeric(predict(m, data = as.data.frame(te))$predictions))
-  if (!is.null(oob_newdata)) {
-    per_tree <- predict(m, data = as.data.frame(oob_newdata), predict.all = TRUE)$predictions
-    oob <- sapply(m$inbag.counts, function(k) k == 0)
-    stopifnot(all(rowSums(oob) > 0))
-    out$train_oob <- rowSums(per_tree * oob) / rowSums(oob)
-  }
-  out
+              data = tr, num.trees = NTREE, seed = 1, num.threads = 0)
+  as.numeric(predict(m, data = as.data.frame(te))$predictions)
 }
 
 clamp <- function(te, tr, terms) {
@@ -217,30 +206,24 @@ prep_response <- function(d, col, resp, E) {
 # ---- one response through all five models ----------------------------------------------------
 #
 #   rung   its label in the output tables (family, class, total, richness)
-#   oob    also return the forests' out-of-bag predictions for the training rows
 #   (d, col, resp as prep_response)
 #
-# Returns preds (test-block predictions, long over MODELS), train_oob (or an empty table), and
-# the gated training and test tables tr and te.
+# Returns preds: test-block predictions, long over MODELS.
 
-fit_response <- function(d, rung, col, resp, E, oob = FALSE) {
+fit_response <- function(d, rung, col, resp, E) {
   TM <- E$TM
   tt <- prep_response(d, col, resp, E)
   tr <- tt$tr; te <- tt$te
   kx <- levels(tr$taxon)
 
   # forests are fitted taxon by taxon, GAMs once across taxa
-  rf <- map(kx, function(tx) {
+  rf_p <- map_dfr(kx, function(tx) {
     a <- filter(tr, taxon == tx); b <- filter(te, taxon == tx)
-    f <- list(rf_static  = rf_fit(TM$rf_static,  a, as_static(b, TM), if (oob) as_static(a, TM)),
-              rf_dynamic = rf_fit(TM$rf_dynamic, a, b, if (oob) a),
-              rf_svc     = rf_fit(TM$svc,        a, b, if (oob) a))
-    list(test  = tibble(taxon = tx, stn = b$StationNme, year = b$DataYear, !!!map(f, "test")),
-         train = if (oob) imap_dfr(f, ~ tibble(model = .y, taxon = tx, stn = a$StationNme,
-                                                DBOreg = a$DBOreg, year = a$DataYear,
-                                                y = a$resp, p = .x$train_oob)))
+    tibble(taxon = tx, stn = b$StationNme, year = b$DataYear,
+           rf_static  = rf_fit(TM$rf_static,  a, as_static(b, TM)),
+           rf_dynamic = rf_fit(TM$rf_dynamic, a, b),
+           rf_svc     = rf_fit(TM$svc,        a, b))
   })
-  rf_p <- map_dfr(rf, "test")
   gam_p <- tibble(taxon = as.character(te$taxon), stn = te$StationNme, year = te$DataYear,
                   gam_static  = gam_fit(TM$static,  tr, as_static(te, TM)),
                   gam_dynamic = gam_fit(TM$dynamic, tr, te, spatial = TRUE))
@@ -253,9 +236,7 @@ fit_response <- function(d, rung, col, resp, E, oob = FALSE) {
   cat(sprintf("  %-8s %2d taxa | train %4d | test %4d rows\n", rung, length(kx), nrow(tr), nrow(te)))
 
   list(preds = out %>% pivot_longer(all_of(MODELS), names_to = "model", values_to = "p") %>%
-         mutate(holdout = "Train/test", rung = rung),
-       train_oob = map_dfr(rf, "train"),
-       tr = tr, te = te)
+         mutate(holdout = "Train/test", rung = rung))
 }
 
 # ---- canonical four-component skill ----------------------------------------------------------

@@ -22,8 +22,8 @@
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED HERE. Inputs are data/dbo_env.csv (fig1) and the results written by scripts
-# 02-07: the test-block predictions and skill of each response, the training-year predictions
-# behind fig4, and the GDM pair predictions.
+# 02-07: the test-block predictions and skill of each response, the randomization test, and the
+# GDM pair predictions.
 #
 # Goldfinch palette throughout: the gold ramp #E09A42 / #A26F30 / #68481F (CIE L* 69/51/33),
 # off-white #F2F0EF, brown #977F5C, black ink. Family richness, a different response from the
@@ -680,7 +680,7 @@ if (want(3)) invisible(local({
 # fig4  Trajectory predictions: family richness (Global), total biomass (DBO 1, DBO 2)
 # ==============================================================================================
 #
-# Three trajectories, observed and predicted, across the training and test blocks, one row each:
+# Three trajectories, one row each:
 #   Global   family richness   the global trajectory: the year effect after station means
 #   DBO 1    total biomass     the regional trajectory: that band's departure from the year effect
 #   DBO 2    total biomass     as DBO 1
@@ -688,21 +688,20 @@ if (want(3)) invisible(local({
 # saved test-block predictions exactly as fig2 does, and each panel's label names its model.
 # Currently gam_dynamic for Global (richness) and rf_static for DBO 1 and DBO 2 (total biomass).
 #
-# Left column: the component trajectory. Right column: the same model and panel as plain means
-# (the network mean for Global, the band mean for DBO 1 and DBO 2), nothing removed, so they
-# retain the level and the 2013 step that the trajectory view takes out.
+# OBSERVED values are drawn for every year (2000-2012 and 2013-2019); PREDICTIONS for the test
+# years only. The training-year observations come from the response CSVs (fourth-root total
+# biomass, untransformed richness); the test-year observations and predictions from
+# data/{alpha_richness,total_biomass}_preds.rds (05, 04).
 #
-# THE TWO HALVES ARE NOT THE SAME QUANTITY, and the dashed rule marks the boundary:
-#   2000-2012   training-year predictions, never from a fit that saw the row: out of bag for the
-#               forests, leave one out for the GAMs (total biomass: every model, in
-#               data/total_biomass_train_preds.rds from 04; family richness: gam_dynamic only, in
-#               data/alpha_richness_train_loo.rds from 05)
-#   2013-2019   ordinary predictions for the held-out block, data/{total_biomass,alpha_richness}_preds.rds
+# Left column: the component trajectory. Right column: the same panel as plain means (the network
+# mean for Global, the band mean for DBO 1 and DBO 2), nothing removed, so they retain the level
+# and the 2013 step that the trajectory view takes out.
+#
 # The decomposition is applied WITHIN EACH BLOCK, as the canonical analysis does, so the
-# test-block numbers reproduce fig2. Each half is therefore centred on its own means, and the
-# step at the boundary is not readable from the trajectory column.
+# test-block numbers reproduce fig2. Each block is therefore centred on its own means, and the
+# step at the boundary (the dashed rule) is not readable from the trajectory column.
 #
-# Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over 2013-2019.
+# Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over the test years.
 # 2002 and 2008-2010 were not sampled, so the lines break there.
 #
 # Output: figures/fig4.{png,pdf}
@@ -715,8 +714,14 @@ if (want(4)) invisible(local({
     key   = c("Global richness", "DBO 1 total", "DBO 2 total"),
     resp  = c("Family richness", "Total biomass", "Total biomass"),
     panel = c("Global", "DBO 1", "DBO 2"),
-    test  = c("alpha_richness", "total_biomass", "total_biomass"),
-    train = c("alpha_richness_train_loo", "total_biomass_train_preds", "total_biomass_train_preds"))
+    test  = c("alpha_richness", "total_biomass", "total_biomass"))
+  # observed values of each response, on the modelled scale, for every station-year
+  OBS_SRC <- list(
+    total_biomass  = function() read_csv("data/dbo_class.csv", show_col_types = FALSE) %>%
+                       filter(class == "Total") %>% transmute(StationNme, DataYear, y = biomass^0.25),
+    alpha_richness = function() read_csv("data/dbo_richness.csv", show_col_types = FALSE) %>%
+                       transmute(StationNme, DataYear, y = richness))
+  REG <- read_csv("data/dbo_env.csv", show_col_types = FALSE) %>% distinct(StationNme, DataYear, DBOreg)
 
   # ---- which model each row shows: the winner of that cell in fig2 -----------------------------
   # Same computation as fig2's parts_of(): sequential station -> year -> region:year projections
@@ -740,35 +745,35 @@ if (want(4)) invisible(local({
     w$model
   })
 
-  # ---- each row's predictions: training years, then the test block ----------------------------
+  # ---- each row's series: observed in both blocks, predicted in the test block -------------------
   comp <- function(v, stn, yr, ry) {
     f1 <- fitted(lm(v ~ factor(stn)))
     f2 <- fitted(lm(v ~ factor(stn) + factor(yr)))
     f3 <- fitted(lm(v ~ factor(stn) + factor(yr) + factor(ry)))
     list(global = as.numeric(f2 - f1), regional = as.numeric(f3 - f2))
   }
-  one_row <- function(key, resp, panel, test, train, model) {
-    trp <- readRDS(sprintf("data/%s.rds", train))
-    if (!model %in% trp$model)
-      stop(sprintf("%s: fig2's winner is %s, which has no training-year predictions in data/%s.rds",
-                   key, model, train))
-    p <- bind_rows(filter(trp, model == !!model) %>% mutate(set = "train"),
-                   readRDS(sprintf("data/%s_preds.rds", test)) %>%
-                     filter(holdout == "Train/test", model == !!model) %>% mutate(set = "test")) %>%
-      transmute(stn, reg = paste("DBO", DBOreg), year, set, y, p, ry = paste(reg, year))
-    cc <- p %>% group_split(set) %>% map_dfr(function(b) {
-      a <- comp(b$y, b$stn, b$year, b$ry); e <- comp(b$p, b$stn, b$year, b$ry)
-      tibble(reg = b$reg, year = b$year, set = b$set, y = b$y, p = b$p,
-             og = a$global, pg = e$global, orr = a$regional, prr = e$regional)
-    })
-    if (panel == "Global") {
-      trj <- cc %>% group_by(year, set) %>% summarise(Observed = mean(og), Predicted = mean(pg), .groups = "drop")
-      raw <- cc %>% group_by(year, set) %>% summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop")
-    } else {
-      cr  <- filter(cc, reg == panel)
-      trj <- cr %>% group_by(year, set) %>% summarise(Observed = mean(orr), Predicted = mean(prr), .groups = "drop")
-      raw <- cr %>% group_by(year, set) %>% summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop")
-    }
+  one_row <- function(key, resp, panel, test, model) {
+    te <- readRDS(sprintf("data/%s_preds.rds", test)) %>%
+      filter(holdout == "Train/test", model == !!model) %>%
+      transmute(stn, reg = paste("DBO", DBOreg), year, y, p, set = "test")
+    tr <- OBS_SRC[[test]]() %>% filter(DataYear < min(te$year)) %>%
+      left_join(REG, by = c("StationNme", "DataYear")) %>%
+      transmute(stn = StationNme, reg = paste("DBO", DBOreg), year = DataYear, y,
+                p = NA_real_, set = "train")
+    stopifnot(nrow(tr) > 0, !anyNA(tr$y), !anyNA(tr$reg))
+    cc <- bind_rows(tr, te) %>% mutate(ry = paste(reg, year)) %>% group_split(set) %>%
+      map_dfr(function(b) {
+        a <- comp(b$y, b$stn, b$year, b$ry)
+        e <- if (b$set[1] == "test") comp(b$p, b$stn, b$year, b$ry)
+             else list(global = NA_real_, regional = NA_real_)
+        mutate(b, og = a$global, pg = e$global, orr = a$regional, prr = e$regional)
+      })
+    if (panel != "Global") cc <- filter(cc, reg == panel)
+    trj <- cc %>% group_by(year, set) %>%
+      summarise(Observed = mean(if (panel == "Global") og else orr),
+                Predicted = mean(if (panel == "Global") pg else prr), .groups = "drop")
+    raw <- cc %>% group_by(year, set) %>%
+      summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop")
     bind_rows(mutate(trj, view = "trajectory"), mutate(raw, view = "mean")) %>%
       mutate(key = key, resp = resp, panel = panel, model = model)
   }
@@ -781,19 +786,15 @@ if (want(4)) invisible(local({
     1 - sum((t$Observed - t$Predicted)^2) / sum((t$Observed - mean(t$Observed))^2)
   }
 
-  # ---- r, RMSE and prediction skill per panel and block ------------------------------------------
-  st <- ser %>% group_by(key, view, set) %>%
-    summarise(r = cor(Observed, Predicted), RMSE = sqrt(mean((Observed - Predicted)^2)),
-              .groups = "drop") %>%
-    mutate(key = factor(key, ROWS$key), view = factor(view, c("trajectory", "mean")),
-           block = ifelse(set == "train", "fit", "forecast")) %>% arrange(key, view, desc(set))
+  # ---- r, RMSE and prediction skill per panel, test years ----------------------------------------
   cat("\n")
-  print(as.data.frame(st %>% transmute(key, view, block, r = round(r, 3), RMSE = round(RMSE, 3))),
-        row.names = FALSE)
-  cat("\nprediction skill, test block (plotted series)\n")
-  print(as.data.frame(ser %>% group_by(key, view) %>% group_modify(~ tibble(skill = round(pred_skill(.x), 3))) %>%
-    ungroup() %>% mutate(key = factor(key, ROWS$key)) %>% arrange(key) %>%
-    pivot_wider(names_from = view, values_from = skill)), row.names = FALSE)
+  print(as.data.frame(ser %>% filter(set == "test") %>% group_by(key, view) %>%
+    summarise(r = round(cor(Observed, Predicted), 3),
+              RMSE = round(sqrt(mean((Observed - Predicted)^2)), 3),
+              skill = round(1 - sum((Observed - Predicted)^2) / sum((Observed - mean(Observed))^2), 3),
+              .groups = "drop") %>%
+    mutate(key = factor(key, ROWS$key), view = factor(view, c("trajectory", "mean"))) %>%
+    arrange(key, view)), row.names = FALSE)
 
   # ---- figure: one row per panel, trajectory left, mean series right ----------------------------
   # Goldfinch palette: observed the dark step of the gold ramp, predicted gold
@@ -801,17 +802,17 @@ if (want(4)) invisible(local({
   YRS <- range(ser$year)
   BOUND <- (max(ser$year[ser$set == "train"]) + min(ser$year[ser$set == "test"])) / 2
 
-  panel5 <- function(k, v) {
+  panel4 <- function(k, v) {
     s <- filter(ser, key == k, view == v)
     ylab <- if (v == "trajectory") sprintf("Component trajectory\n(%s)", tolower(s$resp[1]))
             else sprintf("Mean %s", tolower(s$resp[1]))
     # the response is named on the y axis; the strip carries panel, model and skill
     ttl <- sprintf("%s, %s (prediction skill %+.2f)", s$panel[1], MLAB[[s$model[1]]], pred_skill(s))
-    s %>% select(year, set, Observed, Predicted) %>% complete(year = YRS[1]:YRS[2]) %>%
+    s %>% select(year, Observed, Predicted) %>% complete(year = YRS[1]:YRS[2]) %>%
       pivot_longer(c(Observed, Predicted), names_to = "series", values_to = "val") %>%
       mutate(strip = ttl) %>%
       ggplot(aes(year, val, colour = series)) +
-      geom_vline(xintercept = BOUND, linetype = "22", colour = "grey45", linewidth = 0.4) +
+      geom_vline(xintercept = BOUND, linetype = "22", colour = "grey45", linewidth = 0.7) +
       geom_line(linewidth = 0.8, na.rm = TRUE) + geom_point(size = 1.7, na.rm = TRUE) +
       facet_wrap(~ strip) +
       scale_colour_manual(values = c(Observed = OBS5, Predicted = PRD5), name = NULL) +
@@ -824,14 +825,14 @@ if (want(4)) invisible(local({
             strip.text = element_text(size = 8.5))
   }
 
-  g5 <- wrap_plots(unlist(lapply(ROWS$key, function(k)
-          list(panel5(k, "trajectory"), panel5(k, "mean"))), recursive = FALSE), ncol = 2) +
+  g4 <- wrap_plots(unlist(lapply(ROWS$key, function(k)
+          list(panel4(k, "trajectory"), panel4(k, "mean"))), recursive = FALSE), ncol = 2) +
     plot_layout(guides = "collect", axes = "collect_x") +
     plot_annotation(title = "Trajectory predictions",
                     theme = theme(plot.title = element_text(size = 11))) &
     theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
-  ggsave("figures/fig4.png", g5, width = 180, height = 165, units = "mm", dpi = 300)
-  ggsave("figures/fig4.pdf", g5, width = 180, height = 165, units = "mm")
+  ggsave("figures/fig4.png", g4, width = 180, height = 165, units = "mm", dpi = 300)
+  ggsave("figures/fig4.pdf", g4, width = 180, height = 165, units = "mm")
   cat("saved -> figures/fig4.png\n\n")
 }))
 
