@@ -1,24 +1,34 @@
-# Walkthrough: splitting prediction error into parts, and the skill of each part
+# Walkthrough: splitting prediction error into parts, the skill of each part, and how SHAP
+# splits that skill across the variables
 #
 # One real case, written out step by step with no loops and no functions of our own, so it can
 # be run line by line: TOTAL BIOMASS (fourth root), RF DYNAMIC, the 2013-2019 test block.
 # Every number reached here is checked against the tables that script 04 saved, so this is the
 # same calculation as functions.R.
 #
-#   section                              functions.R
-#   1  the test block                    (data/total_biomass_preds.rds, written by 04)
-#   2  is the taxon scored?              scored()
-#   3  the four parts of one vector      four_parts()
-#   4  the regional part, band by band   part_of()
-#   5  the same parts of the error       four_parts(), part_of()
-#   6  sums of squares and skill         part_ss(), skill_of()
-#   7  pooling over taxa                 skill_of()
-#   8  the best model                    best_per_cell()
-#   9  bias, the fifth part              bias_of()
+#   section                                  functions.R
+#   1  the test block                        (data/total_biomass_preds.rds, written by 04)
+#   2  is the taxon scored?                  scored()
+#   3  the four parts of one vector          four_parts()
+#   4  the regional part, band by band       part_of()
+#   5  the same parts of the error           four_parts(), part_of()
+#   6  sums of squares and skill             part_ss(), skill_of()
+#   7  pooling over taxa                     skill_of()
+#   8  the best model                        best_per_cell()
+#   9  bias, the fifth part                  bias_of()
+#
+#   SHAP (figS3, figS4)
+#   10 where the SHAP values come from       shap_rf_dynamic()
+#   11 baseline + SHAP values = prediction   shap_rf_dynamic()
+#   12 latitude and longitude as one         shap_attribution()
+#   13 every column split into parts         shap_attribution()
+#   14 one part's skill, split by variable   shap_attribution()
+#   15 all six parts                         shap_attribution()
+#   16 bias, split by variable               shap_attribution()
 #
 # Run from the project root, one line at a time. Nothing is written.
 
-# 1  The test block ------------------------------------------------------------------------------
+# 1  The test block ------------------------------------------------------------
 
 preds <- readRDS("data/total_biomass_preds.rds")
 d <- preds[preds$model == "rf_dynamic", ]
@@ -34,7 +44,7 @@ ry <- paste(reg, year) # region-year: one level per band per year, 3 x 7 = 21
 table(stn)
 table(reg, year) # stations per band per year
 
-# 2  Is the taxon scored? ------------------------------------------------------------------------
+# 2  Is the taxon scored? ------------------------------------------------------
 
 # The decomposition fits a station effect and a region-year effect (the year effect sits inside
 # region-year, so it costs nothing extra). A taxon is scored only if at least MIN_RESID_DF = 15
@@ -46,7 +56,7 @@ n_ry <- length(unique(ry))
 n - (n_stn + n_ry) # 111 - (16 + 21) = 74
 stopifnot(n - (n_stn + n_ry) >= 15)
 
-# 3  The four parts of one vector --------------------------------------------------------------
+# 3  The four parts of one vector ----------------------------------------------
 
 # Three nested regressions, each adding one effect. The order is fixed: station first, so
 # everything that never changes at a station (including the north-south gradient) is the
@@ -97,7 +107,7 @@ stopifnot(all.equal(
   sum(y_abundance^2) + sum(y_global^2) + sum(y_regional^2) + sum(y_station^2)
 ))
 
-# 4  The regional part, band by band ------------------------------------------------------------
+# 4  The regional part, band by band -------------------------------------------
 
 # fig2 shows the regional trajectory separately for each band: keep that band's rows, set the
 # others to zero
@@ -108,7 +118,7 @@ stopifnot(all.equal(y_dbo1 + y_dbo2 + y_dbo3, y_regional))
 
 # The six parts of fig2 are therefore: abundance, global, DBO 1, DBO 2, DBO 3, station.
 
-# 5  The same parts of the error ---------------------------------------------------------------
+# 5  The same parts of the error -----------------------------------------------
 
 # Skill compares each part of the error with the same part of the observations. The error is
 # split exactly as y was.
@@ -135,7 +145,7 @@ p_f2 <- fitted(lm(p ~ factor(stn) + factor(year)))
 p_global <- p_f2 - p_f1
 stopifnot(all.equal(unname(e_global), unname(y_global - p_global)))
 
-# 6  Sums of squares and skill -----------------------------------------------------------------
+# 6  Sums of squares and skill -------------------------------------------------
 
 # For each part: SS_obs is how much there is to predict, SSE how much the model missed.
 SS_obs_ab <- sum(y_abundance^2)
@@ -177,9 +187,12 @@ mine
 saved <- readRDS("data/total_biomass_skill.rds")
 saved_rf <- saved[saved$model == "rf_dynamic", ]
 saved_rf
-stopifnot(all.equal(unname(mine), saved_rf$skill[match(names(mine), saved_rf$part)]))
+stopifnot(all.equal(
+  unname(mine),
+  saved_rf$skill[match(names(mine), saved_rf$part)]
+))
 
-# 7  Pooling over taxa -------------------------------------------------------------------------
+# 7  Pooling over taxa ---------------------------------------------------------
 
 # Total biomass is one series. Family and class biomass have many taxa, and skill_of() pools
 # them by adding up SSE and SS_obs over the scored taxa before dividing:
@@ -202,14 +215,14 @@ b_SSE <- sum((fitted(lm(b_e ~ factor(b$stn))) - mean(b_e))^2)
 1 - b_SSE / b_SS_obs # Ophiuridae alone
 1 - (a_SSE + b_SSE) / (a_SS_obs + b_SS_obs) # pooled: not the average of the two
 
-# 8  The best model ----------------------------------------------------------------------------
+# 8  The best model ------------------------------------------------------------
 
 # Sections 3-6 with another model's p give that model's skill. The saved table has all five,
 # and best marks the highest in each part: the model fig2 draws.
 saved[saved$part == "tr_1", c("model", "skill", "best")]
 saved$model[saved$part == "tr_1"][which.max(saved$skill[saved$part == "tr_1"])]
 
-# 9  Bias, the fifth part ----------------------------------------------------------------------
+# 9  Bias, the fifth part ------------------------------------------------------
 
 # Every part above is centred (each starts from a mean of zero), so none of them sees the level
 # of the predictions. The level is what is left: the mean error. With it, the whole squared
@@ -233,5 +246,273 @@ saved_bias <- readRDS("data/total_biomass_bias.rds")
 saved_bias[saved_bias$model == "rf_dynamic", ]
 stopifnot(all.equal(
   c(pct, share),
-  unlist(saved_bias[saved_bias$model == "rf_dynamic", c("pct", "share")], use.names = FALSE)
+  unlist(
+    saved_bias[saved_bias$model == "rf_dynamic", c("pct", "share")],
+    use.names = FALSE
+  )
+))
+
+# 10 Where the SHAP values come from -------------------------------------------
+
+# SHAP explains each prediction of the forest by splitting it into one contribution per
+# variable. The forest is the one 04 fits: RF dynamic, trained on 2000-2012, predicting
+# 2013-2019. To see where the SHAP values come from, it is refitted here from the same data, in
+# the same row order, with the same settings, and checked against the saved predictions.
+library(ranger)
+library(treeshap)
+
+# The response: fourth-root total biomass, every station-year
+cls <- readr::read_csv("data/dbo_class.csv", show_col_types = FALSE)
+tot <- cls[cls$class == "Total", ]
+
+# The environment, as 01 wrote it (raw values, centred on the training mean)
+env <- readRDS("data/decomp_dbo_traintest.rds")
+i <- match(
+  paste(tot$StationNme, tot$DataYear),
+  paste(env$StationNme, env$DataYear)
+)
+
+# RF dynamic's variables: depth, the 10 in-situ variables as measured that year, and position
+terms <- c(
+  "Depth",
+  "Temp",
+  "Salinity",
+  "integchla",
+  "sedchla",
+  "Ammonia",
+  "NiTriTra",
+  "Silicate",
+  "phigte5",
+  "TOC",
+  "cn",
+  "Latitude",
+  "Longitude"
+)
+dat <- data.frame(
+  stn = tot$StationNme,
+  year = tot$DataYear,
+  set = env$set[i],
+  resp = tot$biomass^0.25,
+  env[i, terms]
+)
+tr <- dat[dat$set == "train", ] # 131 station-years, 2000-2012
+te <- dat[dat$set == "test", ] # 111 station-years, 2013-2019
+# te holds the same rows, in the same order, as section 1
+stopifnot(identical(paste(te$stn, te$year), paste(stn, year)))
+
+forest <- ranger(
+  resp ~ Depth +
+    Temp +
+    Salinity +
+    integchla +
+    sedchla +
+    Ammonia +
+    NiTriTra +
+    Silicate +
+    phigte5 +
+    TOC +
+    cn +
+    Latitude +
+    Longitude,
+  data = tr,
+  num.trees = 2000,
+  seed = 1
+)
+p_forest <- predict(forest, data = te)$predictions
+stopifnot(all.equal(p_forest, p)) # the saved RF dynamic predictions
+
+# TreeSHAP. The training rows are the background: a variable's SHAP value is how much knowing
+# its actual value moves the prediction away from what the forest would predict on average over
+# the training rows, averaged over every order in which the variables could be revealed.
+# treeshap computes this exactly from the trees.
+shap <- treeshap(ranger.unify(forest, tr[terms]), te[terms], verbose = FALSE)
+# one row per test station-year, one column per variable
+Phi <- as.matrix(shap$shaps)[, terms]
+rownames(Phi) <- NULL # row numbers carried over from te, not needed
+dim(Phi) # 111 x 13
+round(head(Phi, 3), 3)
+
+# 11 Baseline + SHAP values = prediction ---------------------------------------
+
+# For every row, the prediction is a baseline plus that row's SHAP values. What is left after
+# taking the SHAP values away is the same number in every row: the baseline.
+base_rows <- p - rowSums(Phi)
+range(base_rows) # one number
+base <- base_rows[1]
+
+# The baseline is the forest's average prediction over the training rows (the background), which
+# is almost exactly the training mean of fourth-root total biomass
+mean(predict(forest, data = tr)$predictions)
+mean(tr$resp)
+stopifnot(all.equal(base, mean(predict(forest, data = tr)$predictions)))
+
+# One row written out: SLIP1 in 2013
+Phi[1, ]
+base + sum(Phi[1, ])
+p[1]
+
+# The same SHAP values, as saved by 04 (one row per station-year and variable)
+saved_shap <- readRDS("data/total_biomass_shap_rf_dynamic.rds")
+Phi_saved <- matrix(saved_shap$phi, ncol = 13, byrow = TRUE)
+stopifnot(all.equal(unname(Phi), Phi_saved))
+
+# 12 Latitude and longitude as one variable ------------------------------------
+
+# Position is one thing, so its two coordinates are added into one column. SHAP values add, so
+# nothing is lost: the prediction is still the baseline plus the row sum.
+Phi12 <- cbind(
+  Phi[, c(
+    "Depth",
+    "Temp",
+    "Salinity",
+    "integchla",
+    "sedchla",
+    "Ammonia",
+    "NiTriTra",
+    "Silicate",
+    "phigte5",
+    "TOC",
+    "cn"
+  )],
+  Position = Phi[, "Latitude"] + Phi[, "Longitude"]
+)
+vars <- colnames(Phi12)
+stopifnot(all.equal(base + rowSums(Phi12), p))
+
+# 13 Every column split into parts ---------------------------------------------
+
+# The decomposition of section 3 is applied to y, p and every SHAP column. lm() with a matrix on
+# the left fits each column separately, so one call does all 14 columns at once.
+M <- cbind(y = y, p = p, Phi12)
+M_f1 <- fitted(lm(M ~ factor(stn)))
+M_f2 <- fitted(lm(M ~ factor(stn) + factor(year)))
+M_f3 <- fitted(lm(M ~ factor(stn) + factor(year) + factor(ry)))
+
+M_mean <- matrix(colMeans(M), nrow = n, ncol = ncol(M), byrow = TRUE)
+M_ab <- M_f1 - M_mean # abundance distribution
+M_gl <- M_f2 - M_f1 # global trajectory
+M_rg <- M_f3 - M_f2 # regional trajectory
+M_st <- M - M_f3 # station trajectory
+
+# The y column is the same as in section 3
+stopifnot(all.equal(unname(M_gl[, "y"]), unname(y_global)))
+
+# A constant has no parts: every step of the decomposition removes it. So the baseline drops
+# out, and each part of the prediction is the sum of the same part of the SHAP columns.
+fitted(lm(rep(base, n) ~ factor(stn))) - base # all zero
+stopifnot(all.equal(M_gl[, "p"], rowSums(M_gl[, vars])))
+
+# 14 One part's skill, split by variable: the global trajectory ----------------
+
+gy <- M_gl[, "y"] # the observed global trajectory
+gp <- M_gl[, "p"] # the predicted one
+G <- M_gl[, vars] # each variable's piece of the predicted one (rowSums(G) = gp)
+
+# The skill of section 6
+SS <- sum(gy^2)
+1 - sum((gy - gp)^2) / SS
+stopifnot(all.equal(1 - sum((gy - gp)^2) / SS, skill_global))
+
+# Expand the square: sum((gy - gp)^2) = SS - 2 * sum(gy * gp) + sum(gp^2), so
+#   skill = (2 * sum(gy * gp) - sum(gp^2)) / SS
+(2 * sum(gy * gp) - sum(gp^2)) / SS
+
+# gp is the sum of the variables' pieces, so both sums split by variable:
+#   sum(gy * gp) = sum over variables of sum(gy * G_j)
+#   sum(gp^2)    = sum over variables of sum(G_j * gp)
+# and each variable's share of the skill is
+#   contribution_j = (2 * sum(gy * G_j) - sum(G_j * gp)) / SS
+contrib_gl <- (2 * colSums(gy * G) - colSums(G * gp)) / SS
+round(sort(contrib_gl), 3)
+sum(contrib_gl)
+stopifnot(all.equal(sum(contrib_gl), skill_global))
+
+# Reading the two terms, for one variable (salinity):
+#   2 * sum(gy * G_j) / SS   credit: how far the variable moves the predicted trajectory in the
+#                            direction the observed one went
+#   sum(G_j * gp) / SS       cost: the variable's share of the predicted trajectory's size,
+#                            which counts against the skill whether or not it was right
+# A variable that moves the prediction without following the observed trajectory earns no
+# credit and still pays the cost, so its contribution is negative.
+2 * sum(gy * G[, "Salinity"]) / SS
+sum(G[, "Salinity"] * gp) / SS
+contrib_gl[["Salinity"]]
+
+# 15 All six parts -------------------------------------------------------------
+
+# The same two lines for every part. For a band, only that band's rows are kept, as in section 4.
+M_dbo1 <- M_rg * (reg == "1")
+M_dbo2 <- M_rg * (reg == "2")
+M_dbo3 <- M_rg * (reg == "3")
+
+contrib_ab <- (2 *
+  colSums(M_ab[, "y"] * M_ab[, vars]) -
+  colSums(M_ab[, vars] * M_ab[, "p"])) /
+  sum(M_ab[, "y"]^2)
+contrib_dbo1 <- (2 *
+  colSums(M_dbo1[, "y"] * M_dbo1[, vars]) -
+  colSums(M_dbo1[, vars] * M_dbo1[, "p"])) /
+  sum(M_dbo1[, "y"]^2)
+contrib_dbo2 <- (2 *
+  colSums(M_dbo2[, "y"] * M_dbo2[, vars]) -
+  colSums(M_dbo2[, vars] * M_dbo2[, "p"])) /
+  sum(M_dbo2[, "y"]^2)
+contrib_dbo3 <- (2 *
+  colSums(M_dbo3[, "y"] * M_dbo3[, vars]) -
+  colSums(M_dbo3[, vars] * M_dbo3[, "p"])) /
+  sum(M_dbo3[, "y"]^2)
+contrib_st <- (2 *
+  colSums(M_st[, "y"] * M_st[, vars]) -
+  colSums(M_st[, vars] * M_st[, "p"])) /
+  sum(M_st[, "y"]^2)
+
+# Each part's contributions add up to that part's skill (section 6)
+c(sum(contrib_ab), skill_ab)
+c(sum(contrib_dbo1), skill_dbo1)
+c(sum(contrib_dbo2), skill_dbo2)
+c(sum(contrib_dbo3), skill_dbo3)
+c(sum(contrib_st), skill_station)
+
+# One table, as figS3 draws it: a row per variable, a column per part
+attribution <- cbind(
+  ab = contrib_ab,
+  tr_global = contrib_gl,
+  tr_1 = contrib_dbo1,
+  tr_2 = contrib_dbo2,
+  tr_3 = contrib_dbo3,
+  st = contrib_st
+)
+round(attribution, 3)
+
+# The same numbers, as saved by 04
+saved_att <- readRDS("data/total_biomass_shap_attribution.rds")
+stopifnot(all.equal(
+  as.vector(attribution),
+  saved_att$contrib[match(
+    paste(rep(colnames(attribution), each = length(vars)), vars),
+    paste(saved_att$part, saved_att$var)
+  )]
+))
+
+# 16 Bias, split by variable ---------------------------------------------------
+
+# The bias panel of figS3. The bias is a mean, and a mean is linear too, so it splits the same
+# way. Here the baseline does not drop out (a mean keeps constants), so it is a term of its own:
+#   bias = mean(p) - mean(y) = (base - mean(y)) + sum over variables of mean(SHAP_j)
+# base - mean(y) is the bias the forest would have if every variable sat at its training
+# average: the training level against the observed test level.
+base - mean(y) # the baseline gap
+colMeans(Phi12) # each variable's push on the mean prediction
+bias
+stopifnot(all.equal(bias, (base - mean(y)) + sum(colMeans(Phi12))))
+
+# As a percent of the observed mean, the scale of figS1
+bias_split <- 100 * c(Baseline = base - mean(y), colMeans(Phi12)) / mean(y)
+round(bias_split, 2)
+
+# The same numbers, as saved by 04
+saved_bias_split <- saved_att[saved_att$part == "bias", ]
+stopifnot(all.equal(
+  unname(bias_split),
+  saved_bias_split$contrib[match(names(bias_split), saved_bias_split$var)]
 ))

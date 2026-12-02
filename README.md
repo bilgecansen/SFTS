@@ -91,7 +91,7 @@ The five models differ only in how the environment enters:
 | 4 | trajectories, best model per panel from figure 2: global trajectory of family richness, DBO 1 and DBO 2 regional trajectories of total biomass; observed in every year, predicted in the test years |
 | S1 | bias of each model, as a percentage of the observed mean (supplementary) |
 | S2 | total biomass: prediction skill of all five models in every part of the decomposition; axis cut at −0.2 (supplementary) |
-| S3 | total biomass: SHAP attribution of the dynamic random forest's prediction skill to each variable, in every part of the decomposition (supplementary) |
+| S3 | total biomass: SHAP attribution of the dynamic random forest's prediction skill to each variable, in the abundance distribution and the global and regional trajectories, and of its bias (supplementary) |
 | S4 | family richness: as S3 (supplementary) |
 
 ## Requirements

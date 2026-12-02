@@ -13,15 +13,16 @@ format:
 
 Figure 2 reports how well the models predict each part of the variation: the abundance
 distribution, the global trajectory, the regional trajectories and the station trajectory.
-Figures S3 and S4 ask which environmental variables are responsible. For each part, how much of
-the dynamic random forest's skill does each variable bring, and does any variable make the
-predictions worse?
+Figures S3 and S4 ask which environmental variables are responsible. For the abundance
+distribution and the global and regional trajectories, how much of the dynamic random forest's
+skill does each variable bring, and does any variable make the predictions worse? And which
+variables account for the forest's bias, the level error of figure S1?
 
 The answer comes in two steps. First, each prediction is split into one contribution per
 variable, using SHAP values. Second, those contributions are put through the same four-part
 decomposition used for the skill, and the skill of each part is shared out among the variables.
 Both steps are exact: the contributions add up to the prediction, and the variables' shares add
-up to the skill.
+up to the skill. The bias is shared out the same way.
 
 # Splitting a prediction into contributions
 
@@ -191,6 +192,38 @@ twelve bars:
 Salinity moves the predicted network trajectory strongly in the observed direction; integrated
 chlorophyll *a* moves it slightly the wrong way. All twelve bars add up to $0.174$.
 
+# Sharing out the bias
+
+Every part above is measured from a mean, so none of them carries the level of the predictions.
+That is the bias of figure S1: the mean prediction minus the mean observation over the test
+station-years. A mean is an average, so it splits across the contributions as the parts do. A
+mean does not remove a constant, though, so this time $\phi_{0}$ stays in. With a bar over a
+symbol for its average over the test station-years,
+
+$$
+\text{bias} \;=\; \bar{\hat{y}} - \bar{y}
+\;=\; \left( \phi_{0} - \bar{y} \right) \;+\; \sum_{x} \bar{\phi}^{x} .
+$$
+
+| | |
+|:--|:--|
+| $\phi_{0} - \bar{y}$ | the **baseline**: the bias the forest would have if every variable sat at its training average. It compares the forest's average over the training years with the observed average in the test years. |
+| $\bar{\phi}^{x}$ | how far variable $x$ moves the mean prediction away from the baseline. Positive raises it, negative lowers it. |
+
+As in figure S1, the bias panel shows each term as a percentage of the observed mean,
+$100 \times (\cdot) / \bar{y}$. Its bars, the baseline among them, add up to the bias.
+
+Unlike a skill bar, a bias bar says only which way a variable moves the mean prediction, not
+whether that is right. Where the forest predicts too little, a positive bar reduces the bias
+and a negative bar adds to it.
+
+**An example from the data.** For total biomass (figure S3), the observed mean in the test
+years is $\bar{y} = 2.331$ and the forest's average over the training years is
+$\phi_{0} = 2.163$, so the baseline is $2.163 - 2.331 = -0.169$, or $-7.2\%$ of the observed
+mean. The twelve variables together lower the mean prediction by a further $0.032$ ($-1.4\%$),
+sediment C:N most ($-0.6\%$), then bottom salinity and integrated chlorophyll *a*
+($-0.4\%$ each). The bias is $-7.2\% - 1.4\% = -8.6\%$, the value in figure S1.
+
 # How the parts are computed
 
 The SHAP values are calculated in scripts 04 and 05 for the test station-years, from the same
@@ -201,11 +234,16 @@ is:
 ```r
 shap   <- treeshap(ranger.unify(forest, training_data), test_data)$shaps
 global <- function(v) fitted(lm(v ~ station + year)) - fitted(lm(v ~ station))
-O <- global(y);  P <- global(yhat);  Q <- global(shap[, "Salinity"])
+O <- global(y)
+P <- global(yhat)
+Q <- global(shap[, "Salinity"])
 bar <- (2 * sum(O * Q) - sum(Q * P)) / sum(O^2)
+bias_bar <- 100 * mean(shap[, "Salinity"]) / mean(y)
 ```
 
-The plotting script checks that the bars of every panel add up to that panel's skill.
+The calculation is `shap_attribution()` in `scripts/functions.R`, which checks that the bars of
+every panel add up to that panel's skill or bias. `docs/walkthrough_decomposition.R` works
+through every step for total biomass, one line at a time.
 
 # What the bars do not show
 

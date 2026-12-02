@@ -1092,18 +1092,23 @@ if (want("S2")) {
 }
 
 # ==============================================================================================
-# figS3, figS4  SHAP attribution of prediction skill, RF dynamic (supplementary)
+# figS3, figS4  SHAP attribution of prediction skill and bias, RF dynamic (supplementary)
 # ==============================================================================================
 #
-# How each variable moves RF dynamic's test-set skill in each of fig2's six components:
+# How each variable moves RF dynamic's test-set skill in fig2's abundance distribution and
+# trajectories, and its bias:
 #   figS3  total biomass       figS4  family richness
-# Panels, row by row: abundance distribution, Global, DBO 1, DBO 2, DBO 3, station trajectory.
+# Panels, row by row: abundance distribution, Global, DBO 1, DBO 2, DBO 3, bias.
 #
 # Reads data/<response>_shap_attribution.rds from scripts 04 and 05: TreeSHAP of the saved
-# rf_dynamic forest, with each part's skill split exactly across the variables
-# (shap_attribution() in functions.R, which states the formula). Latitude and longitude are
-# summed into one variable. A positive bar moves the predicted component toward the observed one,
-# a negative bar away, and the bars of a panel sum to its skill.
+# rf_dynamic forest, with each part's skill and the bias split exactly across the variables
+# (shap_attribution() in functions.R, which states the formulas). Latitude and longitude are
+# summed into one variable. In a skill panel a positive bar moves the predicted component toward
+# the observed one, a negative bar away, and the bars sum to the panel's skill.
+#
+# The bias panel is in percent of the observed mean, as figS1. Its first bar is the baseline gap,
+# the bias the forest would have with every variable at its training average, and the others
+# each variable's push on the mean prediction; all its bars add up to the bias.
 #
 # Output: figures/figS3.{png,pdf}, figures/figS4.{png,pdf}
 
@@ -1115,7 +1120,7 @@ if (want("S3", "S4")) {
       tr_1 = "DBO 1",
       tr_2 = "DBO 2",
       tr_3 = "DBO 3",
-      st = "Station trajectory"
+      bias = "Bias"
     )
     NICE <- c(
       Depth = "Depth",
@@ -1133,48 +1138,72 @@ if (want("S3", "S4")) {
     )
 
     draw <- function(name, resp, stem) {
-      res <- readRDS(sprintf("data/%s_shap_attribution.rds", name))
-      stopifnot(all(res$var %in% names(NICE)))
-      lab <- res %>%
-        distinct(part, skill) %>%
-        mutate(t = sprintf("%s\nprediction skill %+.2f", PARTS[part], skill))
-      pd <- res %>%
-        left_join(select(lab, part, t), by = "part") %>%
-        mutate(
-          panel = factor(t, lab$t[match(names(PARTS), lab$part)]),
-          var = factor(NICE[var], rev(NICE[names(NICE) %in% res$var])),
-          sign = contrib > 0
-        )
-      g <- ggplot(pd, aes(contrib, var, fill = sign)) +
-        geom_vline(xintercept = 0, linewidth = 0.45) +
-        geom_col(width = 0.65) +
-        # one shared variable axis, named on the left column only
-        facet_wrap(~panel, ncol = 2, scales = "free_x") +
-        scale_fill_manual(
-          values = c(`TRUE` = "#E09A42", `FALSE` = "#977F5C"),
-          guide = "none"
-        ) +
-        labs(
-          x = "Contribution to prediction skill",
-          y = NULL,
-          title = sprintf(
-            "SHAP attribution of prediction skill: %s, RF dynamic",
-            resp
+      res <- readRDS(sprintf("data/%s_shap_attribution.rds", name)) %>%
+        filter(part %in% names(PARTS))
+      stopifnot(all(res$var %in% c("Baseline", names(NICE))))
+
+      # one panel per part. The bias panel has one more bar, the baseline gap, drawn dark; its
+      # bars add up to the bias as the skill panels' bars add up to their skill.
+      one <- function(k, xlab = NULL, show_y = TRUE) {
+        d <- filter(res, part == k)
+        lev <- rev(NICE[names(NICE) %in% d$var])
+        if (k == "bias") lev <- c(lev, Baseline = "Baseline")
+        d <- d %>%
+          mutate(
+            lab = ifelse(var == "Baseline", "Baseline", NICE[var]),
+            lab = factor(lab, lev),
+            kind = ifelse(var == "Baseline", "base", ifelse(contrib > 0, "pos", "neg")),
+            strip = ifelse(
+              k == "bias",
+              sprintf("Bias\n%+.1f%% of the observed mean", total),
+              sprintf("%s\nprediction skill %+.2f", PARTS[[k]], total)
+            )
           )
-        ) +
-        theme_bw(base_size = 9.5) +
-        theme(
-          panel.grid.minor = element_blank(),
-          panel.grid.major.y = element_line(linewidth = 0.25),
-          strip.background = element_rect(fill = "grey95", colour = "grey80"),
-          strip.text = element_text(size = 8.5),
-          plot.title = element_text(size = 10.5)
+        ggplot(d, aes(contrib, lab, fill = kind)) +
+          geom_vline(xintercept = 0, linewidth = 0.45) +
+          geom_col(width = 0.65) +
+          facet_wrap(~strip) +
+          scale_fill_manual(
+            values = c(pos = "#E09A42", neg = "#977F5C", base = "#68481F"),
+            guide = "none"
+          ) +
+          labs(x = xlab, y = NULL) +
+          theme_bw(base_size = 9.5) +
+          theme(
+            panel.grid.minor = element_blank(),
+            panel.grid.major.y = element_line(linewidth = 0.25),
+            strip.background = element_rect(fill = "grey95", colour = "grey80"),
+            strip.text = element_text(size = 8.5),
+            axis.text.y = if (show_y) element_text() else element_blank(),
+            axis.ticks.y = if (show_y) element_line() else element_blank()
+          )
+      }
+
+      # the variable names on the left column only, and on the bias panel, which has its own.
+      # free() keeps the bias panel's names inside its cell, so they do not push the right
+      # column over.
+      g <- wrap_plots(
+        one("ab"),
+        one("tr_global", show_y = FALSE),
+        one("tr_1"),
+        one("tr_2", show_y = FALSE),
+        one("tr_3", xlab = "Contribution to prediction skill"),
+        free(one("bias", xlab = "Contribution to bias\n(% of the observed mean)")),
+        ncol = 2,
+        heights = c(1, 1, 13 / 12)
+      ) +
+        plot_annotation(
+          title = sprintf(
+            "SHAP attribution of prediction skill and bias: %s, RF dynamic",
+            resp
+          ),
+          theme = theme(plot.title = element_text(size = 10.5))
         )
       ggsave(
         sprintf("figures/%s.png", stem),
         g,
         width = 180,
-        height = 200,
+        height = 205,
         units = "mm",
         dpi = 300
       )
@@ -1182,7 +1211,7 @@ if (want("S3", "S4")) {
         sprintf("figures/%s.pdf", stem),
         g,
         width = 180,
-        height = 200,
+        height = 205,
         units = "mm"
       )
     }

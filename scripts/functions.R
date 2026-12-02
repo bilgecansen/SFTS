@@ -539,14 +539,22 @@ shap_rf_dynamic <- function(d, col, resp, E) {
 
 # SHAP attribution of skill ------------------------------------------------------------
 
-# How each variable moves RF dynamic's skill in each of the six parts (figS3, figS4). Each test
-# prediction splits exactly into a baseline plus one SHAP value per variable,
+# How each variable moves RF dynamic's skill in each of the six parts, and its bias (figS3,
+# figS4). Each test prediction splits exactly into a baseline plus one SHAP value per variable,
 # p = base + sum_j phi_j, with latitude and longitude summed into one variable, Position. Every
 # part is a linear projection g of the test block (for a band, restricted to its rows), so
 # g(p) = sum_j g(phi_j) and the constant baseline drops out. A part's skill then splits exactly
 # across variables:
 #   skill = sum_j [ 2<g(y), g(phi_j)> - <g(phi_j), g(p)> ] / ||g(y)||^2
 # A positive contribution moves the predicted part toward the observed one, a negative one away.
+#
+# The bias is a mean, which is linear too, but a mean keeps constants, so the baseline stays in
+# as a term of its own (var "Baseline"): the bias the forest would have with every variable at
+# its training average. As a percent of the observed mean, the scale of figS1:
+#   bias = (base - mean(y)) + sum_j mean(phi_j)
+#
+# Returns one row per part and variable: total is the part's skill (for part "bias", the bias
+# in percent) and contrib each variable's share of it; the contributions add up to total.
 shap_attribution <- function(sh, preds) {
   x <- sh %>%
     mutate(
@@ -568,7 +576,7 @@ shap_attribution <- function(sh, preds) {
   q <- map(c(list(y = x$y, p = x$p), as.list(x[vars])), function(v) {
     four_parts(v, x$stn, x$year, x$DBOreg)
   })
-  map_dfr(PARTS, function(k) {
+  skill <- map_dfr(PARTS, function(k) {
     gy <- part_of(q$y, k, x$DBOreg)
     gp <- part_of(q$p, k, x$DBOreg)
     SS <- sum(gy^2)
@@ -578,8 +586,18 @@ shap_attribution <- function(sh, preds) {
       (2 * sum(gy * gj) - sum(gj * gp)) / SS
     })
     stopifnot(abs(sum(ck) - skill) < 1e-8)
-    tibble(part = k, skill = skill, var = vars, contrib = ck)
+    tibble(part = k, total = skill, var = vars, contrib = ck)
   })
+
+  ybar <- mean(x$y)
+  bias <- tibble(
+    part = "bias",
+    total = 100 * (mean(x$p) - ybar) / ybar,
+    var = c("Baseline", vars),
+    contrib = unname(100 * c(x$base[1] - ybar, colMeans(x[vars])) / ybar)
+  )
+  stopifnot(abs(sum(bias$contrib) - bias$total[1]) < 1e-8)
+  bind_rows(skill, bias)
 }
 
 # Saving ------------------------------------------------------------------------------
