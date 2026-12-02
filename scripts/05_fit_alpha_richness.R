@@ -12,9 +12,10 @@
 # Output  data/alpha_richness_preds.rds        test-block predictions: station-year x model
 #         data/alpha_richness_skill.rds        skill per model and part, with the best model
 #         data/alpha_richness_bias.rds         bias per model
-#         data/alpha_richness_trajectories.rds observed and predicted trajectories per model (fig4)
+#         data/alpha_richness_trajectories.rds observed and predicted trajectories per model (fig5)
+#         data/alpha_richness_parts.rds        the four parts of every row, observed and predicted (fig2)
 #         data/alpha_richness_shap_rf_dynamic.rds  TreeSHAP values of rf_dynamic, test block
-#         data/alpha_richness_shap_attribution.rds rf_dynamic's skill split by variable (figS4)
+#         data/alpha_richness_shap_attribution.rds rf_dynamic's skill split by variable (figS3)
 #
 # Models, inclusion criteria and skill are defined in scripts/functions.R.
 
@@ -33,6 +34,8 @@ res <- fit_response(
 )
 
 save_response(res, "alpha_richness")
+
+save_result(parts_of_rows(res$preds), "alpha_richness", "parts")
 
 save_result(
   trajectory_series(

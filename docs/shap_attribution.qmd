@@ -1,6 +1,6 @@
 ---
 title: "Attributing prediction skill to environmental variables"
-subtitle: "Methods for figures S3 and S4"
+subtitle: "Methods for figures 6 and S3"
 format:
   pdf:
     pdf-engine: pdflatex
@@ -11,9 +11,9 @@ format:
 
 # The question
 
-Figure 2 reports how well the models predict each part of the variation: the abundance
+Figure 3 reports how well the models predict each part of the variation: the abundance
 distribution, the global trajectory, the regional trajectories and the station trajectory.
-Figures S3 and S4 ask which environmental variables are responsible. For the abundance
+Figures 6 and S3 ask which environmental variables are responsible. For the abundance
 distribution and the global and regional trajectories, how much of the dynamic random forest's
 skill does each variable bring, and does any variable make the predictions worse? And which
 variables account for the forest's bias, the level error of figure S1?
@@ -73,7 +73,7 @@ the property the next step relies on.
 The companion methods note (*Decomposing out-of-sample prediction error*) splits any column of
 numbers, indexed by station and year, into four parts: $a_{it}[\,\cdot\,]$, the abundance
 distribution; $g_{it}[\,\cdot\,]$, the global trajectory; $r_{it}[\,\cdot\,]$, the regional
-trajectory; and $s_{it}[\,\cdot\,]$, the station trajectory. For the skill in figure 2 it is
+trajectory; and $s_{it}[\,\cdot\,]$, the station trajectory. For the skill in figure 3 it is
 applied to the observations $y$ and to the predictions $\hat{y}$. Here it is also applied to the
 contributions of each variable, $\phi^{x}$, treating them as a column in their own right.
 
@@ -111,7 +111,7 @@ Take one part, the global trajectory for example, and write for each station-yea
 By the previous section, $P_{it} = \sum_{x} Q^{x}_{it}$. For a regional trajectory, only the
 station-years of that region are used, here and below.
 
-The skill of this part, as in figure 2, is
+The skill of this part, as in figure 3, is
 
 $$
 \text{skill} \;=\; 1 - \frac{\sum_{i,t} \left( O_{it} - P_{it} \right)^{2}}{\sum_{i,t} O_{it}^{2}} .
@@ -179,7 +179,7 @@ better than the two together; B costs the predictions a quarter of a unit of ski
 
 ## An example from the data
 
-For the global trajectory of total biomass (figure S3), the observed variation is
+For the global trajectory of total biomass (figure 6), the observed variation is
 $\sum O^{2} = 0.478$, and the predicted trajectory gives $\sum O P = 0.0652$ and
 $\sum P^{2} = 0.0470$, so the skill is $(2 \times 0.0652 - 0.0470)/0.478 = 0.174$. Two of the
 twelve bars:
@@ -217,7 +217,7 @@ Unlike a skill bar, a bias bar says only which way a variable moves the mean pre
 whether that is right. Where the forest predicts too little, a positive bar reduces the bias
 and a negative bar adds to it.
 
-**An example from the data.** For total biomass (figure S3), the observed mean in the test
+**An example from the data.** For total biomass (figure 6), the observed mean in the test
 years is $\bar{y} = 2.331$ and the forest's average over the training years is
 $\phi_{0} = 2.163$, so the baseline is $2.163 - 2.331 = -0.169$, or $-7.2\%$ of the observed
 mean. The twelve variables together lower the mean prediction by a further $0.032$ ($-1.4\%$),
@@ -227,7 +227,7 @@ sediment C:N most ($-0.6\%$), then bottom salinity and integrated chlorophyll *a
 # How the parts are computed
 
 The SHAP values are calculated in scripts 04 and 05 for the test station-years, from the same
-fitted forest whose predictions are scored in figure 2. Each part is obtained by least squares
+fitted forest whose predictions are scored in figure 3. Each part is obtained by least squares
 exactly as in the companion note. For the global trajectory and one variable, the calculation
 is:
 

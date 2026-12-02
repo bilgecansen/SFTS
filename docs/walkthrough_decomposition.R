@@ -10,14 +10,14 @@
 #   1  the test block                        (data/total_biomass_preds.rds, written by 04)
 #   2  is the taxon scored?                  scored()
 #   3  the four parts of one vector          four_parts()
-#   4  the regional part, band by band       part_of()
+#   4  the regional part, region by region   part_of()
 #   5  the same parts of the error           four_parts(), part_of()
 #   6  sums of squares and skill             part_ss(), skill_of()
 #   7  pooling over taxa                     skill_of()
 #   8  the best model                        best_per_cell()
 #   9  bias, the fifth part                  bias_of()
 #
-#   SHAP (figS3, figS4)
+#   SHAP (fig6, figS3)
 #   10 where the SHAP values come from       shap_rf_dynamic()
 #   11 baseline + SHAP values = prediction   shap_rf_dynamic()
 #   12 latitude and longitude as one         shap_attribution()
@@ -38,11 +38,11 @@ y <- d$y # observed, fourth-root total biomass
 p <- d$p # predicted by RF dynamic
 stn <- d$stn # station
 year <- d$year # 2013-2019
-reg <- d$DBOreg # band: "1", "2" or "3"
-ry <- paste(reg, year) # region-year: one level per band per year, 3 x 7 = 21
+reg <- d$DBOreg # region: "1", "2" or "3"
+ry <- paste(reg, year) # region-year: one level per region per year, 3 x 7 = 21
 
 table(stn)
-table(reg, year) # stations per band per year
+table(reg, year) # stations per region per year
 
 # 2  Is the taxon scored? ------------------------------------------------------
 
@@ -71,14 +71,14 @@ stopifnot(all.equal(unname(y_f1), ave(y, stn))) # ave(): each row's station mean
 # network-wide year-to-year change.
 y_f2 <- fitted(lm(y ~ factor(stn) + factor(year)))
 
-# Step 3: station + year + region-year. What this adds to f2 is each band's departure from the
+# Step 3: station + year + region-year. What this adds to f2 is each region's departure from the
 # network-wide year effect.
 y_f3 <- fitted(lm(y ~ factor(stn) + factor(year) + factor(ry)))
 
 # The four parts are the differences between the steps
 y_abundance <- y_f1 - mean(y) # station means, centred on the grand mean
 y_global <- y_f2 - y_f1 # the year effect: the global trajectory
-y_regional <- y_f3 - y_f2 # each band's departure from it: the regional trajectory
+y_regional <- y_f3 - y_f2 # each region's departure from it: the regional trajectory
 y_station <- y - y_f3 # what is left at one station in one year: the station trajectory
 
 # They add back up to y minus its mean, row by row
@@ -91,7 +91,7 @@ stopifnot(all.equal(
 # It is not exactly constant here only because SLIP1 misses a year.
 split(round(unname(y_global), 3), year)
 
-# The regional part is (nearly) one number per band per year
+# The regional part is (nearly) one number per region per year
 split(round(unname(y_regional), 3), ry)
 
 # Each step is a projection onto a bigger set of effects, so the four parts are uncorrelated
@@ -107,16 +107,16 @@ stopifnot(all.equal(
   sum(y_abundance^2) + sum(y_global^2) + sum(y_regional^2) + sum(y_station^2)
 ))
 
-# 4  The regional part, band by band -------------------------------------------
+# 4  The regional part, region by region ---------------------------------------
 
-# fig2 shows the regional trajectory separately for each band: keep that band's rows, set the
+# fig3 shows the regional trajectory separately for each region: keep that region's rows, set the
 # others to zero
 y_dbo1 <- y_regional * (reg == "1")
 y_dbo2 <- y_regional * (reg == "2")
 y_dbo3 <- y_regional * (reg == "3")
 stopifnot(all.equal(y_dbo1 + y_dbo2 + y_dbo3, y_regional))
 
-# The six parts of fig2 are therefore: abundance, global, DBO 1, DBO 2, DBO 3, station.
+# The six parts of fig3 are therefore: abundance, global, DBO 1, DBO 2, DBO 3, station.
 
 # 5  The same parts of the error -----------------------------------------------
 
@@ -218,7 +218,7 @@ b_SSE <- sum((fitted(lm(b_e ~ factor(b$stn))) - mean(b_e))^2)
 # 8  The best model ------------------------------------------------------------
 
 # Sections 3-6 with another model's p give that model's skill. The saved table has all five,
-# and best marks the highest in each part: the model fig2 draws.
+# and best marks the highest in each part: the model fig3 draws.
 saved[saved$part == "tr_1", c("model", "skill", "best")]
 saved$model[saved$part == "tr_1"][which.max(saved$skill[saved$part == "tr_1"])]
 
@@ -440,7 +440,8 @@ contrib_gl[["Salinity"]]
 
 # 15 All six parts -------------------------------------------------------------
 
-# The same two lines for every part. For a band, only that band's rows are kept, as in section 4.
+# The same two lines for every part. For a region, only that region's rows are kept, as in
+# section 4.
 M_dbo1 <- M_rg * (reg == "1")
 M_dbo2 <- M_rg * (reg == "2")
 M_dbo3 <- M_rg * (reg == "3")
@@ -473,7 +474,7 @@ c(sum(contrib_dbo2), skill_dbo2)
 c(sum(contrib_dbo3), skill_dbo3)
 c(sum(contrib_st), skill_station)
 
-# One table, as figS3 draws it: a row per variable, a column per part
+# One table, as fig6 draws it: a row per variable, a column per part
 attribution <- cbind(
   ab = contrib_ab,
   tr_global = contrib_gl,
@@ -496,7 +497,7 @@ stopifnot(all.equal(
 
 # 16 Bias, split by variable ---------------------------------------------------
 
-# The bias panel of figS3. The bias is a mean, and a mean is linear too, so it splits the same
+# The bias panel of fig6. The bias is a mean, and a mean is linear too, so it splits the same
 # way. Here the baseline does not drop out (a mean keeps constants), so it is a term of its own:
 #   bias = mean(p) - mean(y) = (base - mean(y)) + sum over variables of mean(SHAP_j)
 # base - mean(y) is the bias the forest would have if every variable sat at its training

@@ -57,7 +57,7 @@
 #
 # SKILL (skill_of). Sequential projections station -> year -> region:year -> residual of the
 # error and of the observations (four_parts), giving the abundance distribution and the global,
-# regional and station trajectories, with the regional trajectory split by band;
+# regional and station trajectories, with the regional trajectory split by region;
 # skill = 1 - SSE / SS_obs per part, pooled over taxa.
 
 suppressMessages({
@@ -303,7 +303,7 @@ fit_response <- function(d, rung, col, resp, E) {
 # taxon's test block. The four pieces are returned row by row and sum to v minus its mean:
 #   abundance   the station means, centred on the grand mean
 #   global      the year effect after the station means
-#   regional    each band's departure from the year effect
+#   regional    each region's departure from the year effect
 #   station     what is left at one station in one year
 four_parts <- function(v, stn, year, reg) {
   ry <- paste(reg, year)
@@ -318,7 +318,7 @@ four_parts <- function(v, stn, year, reg) {
   )
 }
 
-# The six parts of fig2: the regional piece is split by band.
+# The six parts of fig3: the regional piece is split by region.
 PARTS <- c("ab", "tr_global", "tr_1", "tr_2", "tr_3", "st")
 part_of <- function(q, k, reg) {
   switch(
@@ -377,7 +377,7 @@ skill_of <- function(preds) {
     select(rung, model, part, n_taxa, SSE, SS_obs, skill)
 }
 
-# best = the model with the highest skill in that part (the model drawn in fig2)
+# best = the model with the highest skill in that part (the model drawn in fig3)
 best_per_cell <- function(skill) {
   skill %>%
     group_by(rung, part) %>%
@@ -424,14 +424,39 @@ bias_of <- function(preds) {
     })
 }
 
+# The parts of every row -----------------------------------------------------------------
+
+# The four parts (four_parts()) of the observed and the predicted value on every test row, for
+# every model and taxon. Drawn in fig2, which explains the decomposition on one series.
+parts_of_rows <- function(preds) {
+  preds %>%
+    group_split(rung, model, taxon) %>%
+    map_dfr(function(t) {
+      qy <- four_parts(t$y, t$stn, t$year, t$DBOreg)
+      qp <- four_parts(t$p, t$stn, t$year, t$DBOreg)
+      t %>%
+        select(rung, model, taxon, stn, DBOreg, year, y, p) %>%
+        mutate(
+          y_abundance = qy$abundance,
+          y_global = qy$global,
+          y_regional = qy$regional,
+          y_station = qy$station,
+          p_abundance = qp$abundance,
+          p_global = qp$global,
+          p_regional = qp$regional,
+          p_station = qp$station
+        )
+    })
+}
+
 # Trajectories ------------------------------------------------------------------------
 
 # The observed and predicted trajectories of a single-series response (total biomass, richness),
-# for every model, as drawn in fig4. Observed in both blocks, predicted in the test block only.
+# for every model, as drawn in fig5. Observed in both blocks, predicted in the test block only.
 # Each block is decomposed on its own, as in the skill, so the test-block numbers match it.
 #
-#   panel  Global (all stations) or DBO 1-3 (that band's stations)
-#   view   trajectory: the global piece for Global, the regional piece for a band
+#   panel  Global (all stations) or DBO 1-3 (that region's stations)
+#   view   trajectory: the global piece for Global, the regional piece for a region
 #          mean: the plain mean of the panel's stations, nothing removed
 #   skill  1 - SSE / SS_obs of the plotted series over the test years
 traj_skill <- function(o, p) 1 - sum((o - p)^2) / sum((o - mean(o))^2)
@@ -501,7 +526,7 @@ trajectory_series <- function(d, col, resp, E, preds) {
 # TreeSHAP of rf_dynamic for every test row of a single-series response (total biomass, richness):
 # the same forest fit_response() fits (same rows, terms, seed and trees), so p equals the saved
 # rf_dynamic prediction. Background = the training rows. Each prediction splits exactly into a
-# baseline plus one value per feature, p = base + sum(phi). Drawn as figS3 and figS4.
+# baseline plus one value per feature, p = base + sum(phi). Drawn as fig6 and figS3.
 shap_rf_dynamic <- function(d, col, resp, E) {
   terms <- E$TM$rf_dynamic
   tt <- prep_response(d, col, resp, E)
@@ -539,10 +564,10 @@ shap_rf_dynamic <- function(d, col, resp, E) {
 
 # SHAP attribution of skill ------------------------------------------------------------
 
-# How each variable moves RF dynamic's skill in each of the six parts, and its bias (figS3,
-# figS4). Each test prediction splits exactly into a baseline plus one SHAP value per variable,
+# How each variable moves RF dynamic's skill in each of the six parts, and its bias (fig6,
+# figS3). Each test prediction splits exactly into a baseline plus one SHAP value per variable,
 # p = base + sum_j phi_j, with latitude and longitude summed into one variable, Position. Every
-# part is a linear projection g of the test block (for a band, restricted to its rows), so
+# part is a linear projection g of the test block (for a region, restricted to its rows), so
 # g(p) = sum_j g(phi_j) and the constant baseline drops out. A part's skill then splits exactly
 # across variables:
 #   skill = sum_j [ 2<g(y), g(phi_j)> - <g(phi_j), g(p)> ] / ||g(y)||^2

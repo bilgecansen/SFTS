@@ -1,6 +1,6 @@
-# 07  Randomization test of every fig2 cell
+# 07  Randomization test of every fig3 cell
 #
-# fig2 reports, for each response (family, class and total biomass, alpha richness) and each part
+# fig3 reports, for each response (family, class and total biomass, alpha richness) and each part
 # of the decomposition (abundance distribution; global, DBO 1, DBO 2 and DBO 3 trajectories;
 # station trajectory), the skill of the best of the five models. This tests each of those 24
 # values against models trained on randomized data.
@@ -22,7 +22,7 @@
 # Input   data/{family_biomass,class_biomass,total_biomass,alpha_richness}_{preds,skill}.rds
 #         (02-05); the response CSVs, data/decomp_dbo_traintest.rds and data/dbo_env.csv, via
 #         functions.R
-# Output  data/randomization_test.rds   one row per fig2 cell: response, part, best model,
+# Output  data/randomization_test.rds   one row per fig3 cell: response, part, best model,
 #                                       observed skill, mean randomized skill, p
 #
 # Runs on every core (separate R processes; forked workers crash in the numeric libraries on

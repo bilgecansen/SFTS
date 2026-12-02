@@ -1,14 +1,15 @@
-# Paper figures 1-4 and supplementary figures S1-S4, all in one script.
+# Paper figures 1-6 and supplementary figures S1-S3, all in one script.
 #
 #   fig1   study area map                                  (formerly scripts/plot_dbo_map.R)
-#   fig2   skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
-#   fig3   abundance distribution, observed vs predicted   (total biomass, family richness)
-#   fig4   trajectory predictions, best model per panel    (family richness Global; total
+#   fig2   decomposing prediction skill, as a recipe       (family richness, GAM dynamic)
+#   fig3   skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
+#   fig4   abundance distribution, observed vs predicted   (total biomass, family richness)
+#   fig5   trajectory predictions, best model per panel    (family richness Global; total
 #                                                           biomass DBO 1 and DBO 2)
 #   figS1  bias, percent of the observed mean (supplementary; formerly scripts/plot_dbo_bias.R)
-#   figS2  total biomass, skill of all five models per fig2 cell (supplementary)
-#   figS3  SHAP attribution of RF dynamic's skill, total biomass (supplementary)
-#   figS4  SHAP attribution of RF dynamic's skill, family richness (supplementary)
+#   figS2  total biomass, skill of all five models per fig3 cell (supplementary)
+#   fig6   SHAP attribution of RF dynamic's skill and bias, total biomass
+#   figS3  SHAP attribution of RF dynamic's skill and bias, family richness (supplementary)
 #
 # 2026-12-01: figures renumbered. The bias figure became supplementary figS1. The former fig5
 # (total biomass trajectories) and fig6 (family richness) were merged into fig4, and the former
@@ -16,20 +17,25 @@
 # archived: fig5 is now archive/scripts/plot_beta_richness.R, fitted by
 # archive/scripts/06_fit_beta_richness.R.
 #
+# 2026-12-02: the methods figure explaining the decomposition as a recipe became fig2; the former
+# fig2, fig3 and fig4 became fig3, fig4 and fig5. Then the SHAP attribution for total biomass
+# (figS3) became fig6, and the one for family richness (figS4) became figS3.
+#
 # SHAP attribution and the post-hoc calibrated models were removed from the analysis on
 # 2026-11-30. Their code is in archive/scripts (plot_dyn_shap.R, plot_dyn_trajectory.R,
 # plot_richness_shap_calibrated.R) and their figures in archive/figures.
 #
 # Run from the project root. With no arguments every figure is drawn; arguments pick a subset:
-#   Rscript scripts/08_plot_figures.R          # all eight
+#   Rscript scripts/08_plot_figures.R          # all nine
 #   Rscript scripts/08_plot_figures.R 2 S1     # fig2 and figS1 only
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED OR SCORED HERE: every number a figure shows is read from a saved table. The
-# only calculations are what a plot needs (station means for fig3, axis limits). Inputs are
-# data/dbo_env.csv (fig1) and the tables written by scripts 02-05 and 07: each response's
-# predictions, skill (with the best model per part), bias, trajectories and SHAP attribution, and
-# the randomization test. The calculations are in scripts/functions.R.
+# only calculations are what a plot needs (yearly and regional means for fig2, station means for
+# fig4, axis limits). Inputs are data/dbo_env.csv (fig1) and the tables written by scripts 02-05
+# and 07: each response's predictions, skill (with the best model per part), bias, trajectories,
+# row-level parts and SHAP attribution, and the randomization test. The calculations are in
+# scripts/functions.R.
 #
 # Goldfinch palette throughout: the gold ramp #E09A42 / #A26F30 / #68481F (CIE L* 69/51/33),
 # off-white #F2F0EF, brown #977F5C, black ink. Family richness, a different response from the
@@ -43,14 +49,14 @@ suppressMessages({
 })
 
 args <- commandArgs(trailingOnly = TRUE)
-ALL <- c("1", "2", "3", "4", "S1", "S2", "S3", "S4")
+ALL <- c("1", "2", "3", "4", "5", "6", "S1", "S2", "S3")
 FIGS <- if (length(args)) {
   toupper(sub("^fig", "", args, ignore.case = TRUE))
 } else {
   ALL
 }
 if (!all(FIGS %in% ALL)) {
-  stop("figures must be among 1-4 and S1-S4")
+  stop("figures must be among 1-6 and S1-S3")
 }
 want <- function(...) any(as.character(c(...)) %in% FIGS)
 
@@ -97,7 +103,7 @@ rung_labels <- function(skill) {
   out
 }
 
-# the best model of every fig2 cell, with its randomization-test p; stops if 07 tested other
+# the best model of every fig3 cell, with its randomization-test p; stops if 07 tested other
 # winners than the skill tables now mark
 read_best <- function() {
   rt <- readRDS("data/randomization_test.rds")
@@ -117,7 +123,7 @@ read_best <- function() {
 # Station positions are the mean of every grab taken there (grabs at one station scatter over a
 # few hundred metres), so one point per station.
 #
-#   DBO 1  SLIP  northern Bering, the St Lawrence Island polynya band
+#   DBO 1  SLIP  northern Bering, the St Lawrence Island polynya region
 #   DBO 2  UTBS  Chirikov Basin, south of Bering Strait
 #   DBO 3  UTN   Chukchi Sea, north of Bering Strait
 #
@@ -135,7 +141,7 @@ if (want(1)) {
   invisible(local({
     suppressMessages(sf_use_s2(FALSE))
 
-    # Goldfinch palette, as fig2: the regions take the gold ramp south to north (CIE L* 69/51/33);
+    # Goldfinch palette, as fig3: the regions take the gold ramp south to north (CIE L* 69/51/33);
     # sea is the palette's off-white, land its brown at 40% flattened onto white, ink is black.
     COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F")
     SEA <- "#F2F0EF"
@@ -367,7 +373,353 @@ if (want(1)) {
 }
 
 # ==============================================================================================
-# fig2  Skill by decomposition part, best model per cell
+# fig2  Decomposing prediction skill: the method as a recipe
+# ==============================================================================================
+#
+# A methods figure. It explains how prediction skill is decomposed, on one series: family
+# richness, GAM dynamic, the 2013-2019 test block. GAM dynamic is used because it predicts some
+# parts well (abundance distribution, global trajectory) and others poorly (regional and station
+# trajectories), so the reader sees both.
+#
+# One row per step, read top to bottom:
+#   1  observed richness; remove the grand mean (the level, whose gap is the bias)
+#   2  average each station over its years: the abundance distribution
+#   3  remove the station means, then average all stations in each year: the global trajectory
+#   4  remove the global trajectory, then average each region in each year: the regional
+#      trajectory
+#   5  the spatiotemporal residuals at the station level: the station trajectory
+#
+# Left column, decomposing the observations: 6 of the 16 stations (two per region) as thin lines,
+# and what the step produces as thicker, slightly transparent lines. Right column, decomposed
+# observations vs decomposed predictions, with the prediction error shaded. With complete data
+# the averages are exactly the sequential least-squares projections of four_parts(); here one
+# station (SLIP1) misses a year, and the parts drawn are the projections.
+#
+# Every number is read from a saved table: the four parts of every row
+# (data/alpha_richness_parts.rds, parts_of_rows() in functions.R), the skill and the bias, all
+# from 05. The yearly and regional means drawn are averages of those parts.
+#
+# Output: figures/fig2.{png,pdf}
+
+if (want(2)) {
+  invisible(local({
+    COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F") # as fig1
+    OBS <- "#3B2A14" # observed: near-black brown
+    PRD <- "#E09A42" # predicted: gold
+    GAP <- "#E9D9BF" # the prediction error between them
+    MODEL <- "gam_dynamic"
+    SHOW <- c("SLIP3", "SLIP5", "UTBS2", "UTBS4", "UTN2", "UTN7") # two stations per region
+    ONE <- "UTN2" # the station shown for the station trajectory
+
+    r <- readRDS("data/alpha_richness_parts.rds") %>%
+      filter(model == MODEL) %>%
+      transmute(
+        stn,
+        region = paste("DBO", DBOreg),
+        year,
+        y,
+        p,
+        oa = y_abundance,
+        og = y_global,
+        or = y_regional,
+        os = y_station,
+        pa = p_abundance,
+        pg = p_global,
+        pr = p_regional,
+        ps = p_station,
+        anom1 = y - mean(y) - oa, # after removing station means
+        anom2 = anom1 - og # after removing the global trajectory
+      )
+    sh <- filter(r, stn %in% SHOW)
+
+    sk <- read_table("skill", RESPONSES["richness"]) %>% filter(model == MODEL)
+    sk <- setNames(sk$skill, sk$part)
+    bias <- read_table("bias", RESPONSES["richness"]) %>% filter(model == MODEL)
+
+    # ---- look -------------------------------------------------------------------
+    TXT <- 3.2 # annotation text size (mm)
+    YR <- scale_x_continuous(breaks = c(2013, 2019), expand = expansion(mult = 0.04))
+    theme_ill <- theme_void(base_size = 9.5) +
+      theme(
+        axis.line.x = element_line(colour = "grey70", linewidth = 0.3),
+        axis.text.x = element_text(size = 8, colour = "grey40", margin = margin(t = 2)),
+        plot.title = element_text(size = 10, face = "bold", hjust = 0, margin = margin(b = 1)),
+        plot.subtitle = element_text(
+          size = 8.8,
+          colour = "grey25",
+          hjust = 0,
+          lineheight = 1,
+          margin = margin(b = 3)
+        ),
+        plot.margin = margin(5, 6, 5, 6),
+        legend.position = "none"
+      )
+    zero <- geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.3)
+
+    # ---- left: decomposing the observations ---------------------------------------
+    gm <- mean(r$y)
+    L1 <- ggplot(sh, aes(year, y, group = stn, colour = region)) +
+      geom_hline(yintercept = gm, linetype = "22", colour = "grey35", linewidth = 0.4) +
+      geom_line(linewidth = 0.5) +
+      annotate(
+        "text",
+        x = 2019.3,
+        y = gm,
+        label = "grand\nmean",
+        hjust = 0,
+        size = TXT * 0.9,
+        colour = "grey35",
+        lineheight = 0.9
+      ) +
+      scale_colour_manual(values = COLR) +
+      YR +
+      coord_cartesian(xlim = c(2013, 2020.4), clip = "off") +
+      labs(title = "1  Observed richness", subtitle = "Remove the grand mean\n") +
+      theme_ill
+
+    L2 <- ggplot(sh, aes(year, y - gm, group = stn, colour = region)) +
+      zero +
+      geom_line(linewidth = 0.4, alpha = 0.35) +
+      geom_line(aes(y = oa), linewidth = 1.3) +
+      scale_colour_manual(values = COLR) +
+      YR +
+      labs(
+        title = "2  Abundance distribution",
+        subtitle = "Average each station over its years\n"
+      ) +
+      theme_ill
+
+    glob <- r %>%
+      group_by(year) %>%
+      summarise(og = mean(og), pg = mean(pg), .groups = "drop")
+    L3 <- ggplot(sh, aes(year, anom1, group = stn, colour = region)) +
+      zero +
+      geom_line(linewidth = 0.4, alpha = 0.35) +
+      geom_line(
+        data = glob,
+        aes(year, og),
+        inherit.aes = FALSE,
+        linewidth = 1.3,
+        colour = OBS
+      ) +
+      scale_colour_manual(values = COLR) +
+      YR +
+      labs(
+        title = "3  Global trajectory",
+        subtitle = "Remove the station means, then average\nall stations in each year"
+      ) +
+      theme_ill
+
+    reg <- r %>%
+      group_by(region, year) %>%
+      summarise(or = mean(or), pr = mean(pr), .groups = "drop")
+    L4 <- ggplot(sh, aes(year, anom2, group = stn, colour = region)) +
+      zero +
+      geom_line(linewidth = 0.4, alpha = 0.35) +
+      geom_line(
+        data = reg,
+        aes(year, or, group = region, colour = region),
+        linewidth = 1.3
+      ) +
+      scale_colour_manual(values = COLR) +
+      YR +
+      labs(
+        title = "4  Regional trajectory",
+        subtitle = "Remove the global trajectory, then average\neach region in each year"
+      ) +
+      theme_ill
+
+    L5 <- ggplot(sh, aes(year, os, group = stn, colour = region)) +
+      zero +
+      geom_line(linewidth = 0.6) +
+      scale_colour_manual(values = COLR) +
+      YR +
+      labs(
+        title = "5  Station trajectory",
+        subtitle = "Spatiotemporal residuals at the station level\n"
+      ) +
+      theme_ill
+
+    # ---- right: comparing decomposed observations and decomposed predictions -------
+    pm <- mean(r$p)
+    R1 <- ggplot() +
+      annotate("rect", xmin = 0, xmax = 1, ymin = pm, ymax = gm, fill = GAP) +
+      annotate("segment", x = 0, xend = 1, y = gm, yend = gm, colour = OBS, linewidth = 1.2) +
+      annotate("segment", x = 0, xend = 1, y = pm, yend = pm, colour = PRD, linewidth = 1.2) +
+      annotate("text", x = 1.04, y = gm, label = "observed mean", hjust = 0, size = TXT, colour = OBS) +
+      annotate("text", x = 1.04, y = pm, label = "predicted mean", hjust = 0, size = TXT, colour = PRD) +
+      coord_cartesian(xlim = c(0, 1.65), ylim = c(pm - 2.5, gm + 2.5)) +
+      labs(
+        title = sprintf("Bias  %+.0f%% of the observed mean", bias$pct),
+        subtitle = "The difference between the two means\n"
+      ) +
+      theme_ill +
+      theme(axis.line.x = element_blank(), axis.text.x = element_blank())
+
+    ab <- r %>%
+      distinct(stn, region, oa, pa) %>%
+      arrange(oa) %>%
+      mutate(i = row_number())
+    R2 <- ggplot(ab, aes(i)) +
+      zero +
+      geom_segment(aes(xend = i, y = oa, yend = pa), colour = GAP, linewidth = 2.2) +
+      geom_point(aes(y = oa), colour = OBS, size = 1.8) +
+      geom_point(aes(y = pa), colour = PRD, size = 1.8) +
+      labs(
+        title = sprintf("Abundance distribution  prediction skill %+.2f", sk[["ab"]]),
+        subtitle = "Station means, all 16 stations,\nordered by the observed"
+      ) +
+      theme_ill +
+      theme(axis.line.x = element_blank(), axis.text.x = element_blank())
+
+    R3 <- ggplot(glob, aes(year)) +
+      zero +
+      geom_ribbon(aes(ymin = pmin(og, pg), ymax = pmax(og, pg)), fill = GAP) +
+      geom_line(aes(y = og), colour = OBS, linewidth = 1.1) +
+      geom_line(aes(y = pg), colour = PRD, linewidth = 1.1) +
+      YR +
+      labs(
+        title = sprintf("Global trajectory  prediction skill %+.2f", sk[["tr_global"]]),
+        subtitle = "Observed and predicted year effects\n"
+      ) +
+      theme_ill
+
+    R4 <- ggplot(reg, aes(year)) +
+      zero +
+      geom_ribbon(aes(ymin = pmin(or, pr), ymax = pmax(or, pr)), fill = GAP) +
+      geom_line(aes(y = or), colour = OBS, linewidth = 0.9) +
+      geom_line(aes(y = pr), colour = PRD, linewidth = 0.9) +
+      facet_wrap(
+        ~ factor(
+          region,
+          levels = names(COLR),
+          labels = sprintf("%s  %+.2f", names(COLR), c(sk[["tr_1"]], sk[["tr_2"]], sk[["tr_3"]]))
+        ),
+        nrow = 1
+      ) +
+      YR +
+      labs(
+        title = "Regional trajectory  prediction skill by region",
+        subtitle = "Observed and predicted departures of each\nregion from the global trajectory"
+      ) +
+      theme_ill +
+      theme(
+        strip.text = element_text(size = 8.3, colour = "grey20", margin = margin(b = 2)),
+        panel.spacing = unit(4, "mm"),
+        axis.text.x = element_blank()
+      )
+
+    one <- filter(r, stn == ONE)
+    R5 <- ggplot(one, aes(year)) +
+      zero +
+      geom_ribbon(aes(ymin = pmin(os, ps), ymax = pmax(os, ps)), fill = GAP) +
+      geom_line(aes(y = os), colour = OBS, linewidth = 1.1) +
+      geom_line(aes(y = ps), colour = PRD, linewidth = 1.1) +
+      YR +
+      labs(
+        title = sprintf("Station trajectory  prediction skill %+.2f", sk[["st"]]),
+        subtitle = sprintf("Observed and predicted, one station (%s)\n", ONE)
+      ) +
+      theme_ill
+
+    # ---- column heads, arrows and the formula ---------------------------------------
+    arrow_p <- ggplot() +
+      annotate(
+        "segment",
+        x = 0,
+        xend = 1,
+        y = 0,
+        yend = 0,
+        colour = "grey55",
+        linewidth = 0.5,
+        arrow = arrow(length = unit(1.6, "mm"), type = "closed")
+      ) +
+      coord_cartesian(xlim = c(-0.1, 1.1), ylim = c(-1, 1)) +
+      theme_void()
+
+    # both column titles hang from the same top line; the note and the legend sit below them
+    head_l <- ggplot() +
+      annotate(
+        "text",
+        x = 0,
+        y = 1,
+        label = "Decomposing observations",
+        hjust = 0,
+        vjust = 1,
+        size = TXT * 1.15,
+        fontface = "bold"
+      ) +
+      annotate(
+        "text",
+        x = 0,
+        y = -0.87,
+        label = "(6 of 16 stations drawn; colours are the regions)",
+        hjust = 0,
+        size = TXT * 0.95,
+        colour = "grey25"
+      ) +
+      coord_cartesian(xlim = c(0, 1), ylim = c(-1, 1), clip = "off") +
+      theme_void()
+    head_r <- ggplot() +
+      annotate(
+        "text",
+        x = 0,
+        y = 1,
+        label = "Decomposed observations\nvs decomposed predictions",
+        hjust = 0,
+        vjust = 1,
+        size = TXT * 1.15,
+        fontface = "bold",
+        lineheight = 0.95
+      ) +
+      annotate("segment", x = 0, xend = 0.06, y = -0.87, yend = -0.87, colour = OBS, linewidth = 1.1) +
+      annotate("text", x = 0.08, y = -0.87, label = "observed", hjust = 0, size = TXT * 0.95) +
+      annotate("segment", x = 0.27, xend = 0.33, y = -0.87, yend = -0.87, colour = PRD, linewidth = 1.1) +
+      annotate("text", x = 0.35, y = -0.87, label = "predicted", hjust = 0, size = TXT * 0.95) +
+      annotate("rect", xmin = 0.56, xmax = 0.62, ymin = -1.02, ymax = -0.72, fill = GAP) +
+      annotate("text", x = 0.64, y = -0.87, label = "prediction error", hjust = 0, size = TXT * 0.95) +
+      coord_cartesian(xlim = c(0, 1), ylim = c(-1, 1), clip = "off") +
+      theme_void()
+    foot <- ggplot() +
+      annotate(
+        "text",
+        x = 0,
+        y = 0,
+        label = paste0(
+          "'Prediction skill of each part  =  1 '-' '*",
+          "sum((observed - predicted)^2, '', '')*' / '*sum(observed^2, '', '')"
+        ),
+        parse = TRUE,
+        hjust = 0,
+        size = TXT * 1.05,
+        colour = "grey15"
+      ) +
+      coord_cartesian(xlim = c(0, 1), clip = "off") +
+      theme_void()
+
+    g <- wrap_plots(
+      head_l, plot_spacer(), head_r,
+      L1, arrow_p, R1,
+      L2, arrow_p, R2,
+      L3, arrow_p, R3,
+      L4, arrow_p, R4,
+      L5, arrow_p, R5,
+      foot, plot_spacer(), plot_spacer(),
+      ncol = 3,
+      widths = c(1, 0.1, 1.25),
+      heights = c(0.7, 1, 1, 1, 1, 1, 0.25)
+    ) +
+      plot_annotation(
+        title = "Decomposing prediction skill",
+        theme = theme(plot.title = element_text(size = 13, face = "bold", margin = margin(b = 4)))
+      )
+    ggsave("figures/fig2.png", g, width = 180, height = 230, units = "mm", dpi = 300)
+    ggsave("figures/fig2.pdf", g, width = 180, height = 230, units = "mm")
+  }))
+}
+
+# ==============================================================================================
+# fig3  Skill by decomposition part, best model per cell
 # ==============================================================================================
 #
 # Main figure for the manuscript.
@@ -399,12 +751,12 @@ if (want(1)) {
 #
 #   Abundance distribution        the station effect, pooled over the whole network.
 #   Global and regional           the network-wide year effect (leftmost), then each
-#     trajectory                  band's departure from it.
+#     trajectory                  region's departure from it.
 #   Station trajectory            what is left at one station in one year, pooled.
 #
-# ONLY THE REGIONAL TRAJECTORY IS SPLIT BY BAND. The abundance distribution and the station
+# ONLY THE REGIONAL TRAJECTORY IS SPLIT BY REGION. The abundance distribution and the station
 # trajectory are network-wide quantities here; earlier versions split the first into its
-# between- and within-band parts and the second by band, which added eight points without
+# between- and within-region parts and the second by region, which added eight points without
 # adding a distinction the argument uses.
 #
 # WHAT THIS FIGURE DOES NOT SHOW is the level itself. Every component is a deviation from a
@@ -421,9 +773,9 @@ if (want(1)) {
 # p < 0.05 are drawn at full strength, the rest faded. The fading has no legend; the caption
 # explains it. The winners 07 tested must be the winners the skill tables mark (read_best()).
 #
-# Output: figures/fig2.{png,pdf}
+# Output: figures/fig3.{png,pdf}
 
-if (want(2)) {
+if (want(3)) {
   invisible(local({
     PT <- 3.6
     FLOOR <- -0.15
@@ -443,7 +795,7 @@ if (want(2)) {
       st = "All regions"
     )
     # One shared level order across panels, with the two aggregate categories ahead of the
-    # bands. free_x drops the unused levels in each panel, so the single-category panels show
+    # regions. free_x drops the unused levels in each panel, so the single-category panels show
     # just "All regions" and "Global" sits leftmost in the trajectory panel.
     XLEV <- c("All regions", "Global", "DBO 1", "DBO 2", "DBO 3")
     PANEL <- list(
@@ -577,7 +929,7 @@ if (want(2)) {
       )
     }
 
-    make_fig(c("ab", "tr", "st"), "fig2", 175)
+    make_fig(c("ab", "tr", "st"), "fig3", 175)
   }))
 }
 
@@ -587,7 +939,7 @@ if (want(2)) {
 #
 # The level error: the one piece of the squared error that the main figure cannot show.
 #
-# Every component in figures/fig2.png is a deviation from a taxon's grand mean,
+# Every component in figures/fig3.png is a deviation from a taxon's grand mean,
 # so a model that is uniformly too low scores exactly as well as one that is not. The level
 # itself is the fifth term of the same partition, and it is the bias:
 #
@@ -612,7 +964,7 @@ if (want(2)) {
 # ALL FIVE MODELS ARE SHOWN, not the best one per cell as in the main figure. Bias has no
 # "best" in the skill sense -- a model can be unbiased and useless -- so the figure reports
 # the level error of each model class directly. Colour is the series (the three biomass rungs,
-# and family richness in black, as in fig2) and the point shapes match the main figure's model
+# and family richness in black, as in fig3) and the point shapes match the main figure's model
 # shapes, so the two read together.
 #
 # Reads the bias tables of scripts 02-05 (bias_of() in functions.R).
@@ -701,14 +1053,14 @@ if (want("S1")) {
 }
 
 # ==============================================================================================
-# fig3  Abundance distribution, observed against predicted
+# fig4  Abundance distribution, observed against predicted
 # ==============================================================================================
 #
-# The abundance-distribution cells of fig2 as scatters, for the two single-series responses:
+# The abundance-distribution cells of fig3 as scatters, for the two single-series responses:
 #
 #   Total biomass, Family richness
 #
-# Each panel shows the model that wins that response's abundance-distribution cell in fig2
+# Each panel shows the model that wins that response's abundance-distribution cell in fig3
 # (best in the skill tables of 04 and 05).
 #
 # One point per station: its mean over the test years (2013-2019), observed against predicted.
@@ -723,9 +1075,9 @@ if (want("S1")) {
 #
 # Reads the predictions and skill tables of scripts 04 and 05.
 #
-# Output: figures/fig3.{png,pdf}
+# Output: figures/fig4.{png,pdf}
 
-if (want(3)) {
+if (want(4)) {
   invisible(local({
     COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F") # as fig1
     PANELS <- list(
@@ -742,7 +1094,7 @@ if (want(3)) {
     )
 
     preds <- read_table("preds") %>% filter(holdout == "Train/test")
-    # each panel shows the model that wins the abundance-distribution cell in fig2
+    # each panel shows the model that wins the abundance-distribution cell in fig3
     best <- read_table("skill") %>% filter(best, part == "ab")
 
     panel <- function(P) {
@@ -789,26 +1141,26 @@ if (want(3)) {
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
 
     ggsave(
-      "figures/fig3.png",
+      "figures/fig4.png",
       g,
       width = 180,
       height = 100,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig3.pdf", g, width = 180, height = 100, units = "mm")
+    ggsave("figures/fig4.pdf", g, width = 180, height = 100, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# fig4  Trajectory predictions: family richness (Global), total biomass (DBO 1, DBO 2)
+# fig5  Trajectory predictions: family richness (Global), total biomass (DBO 1, DBO 2)
 # ==============================================================================================
 #
 # Three trajectories, one row each:
 #   Global   family richness   the global trajectory: the year effect after station means
-#   DBO 1    total biomass     the regional trajectory: that band's departure from the year effect
+#   DBO 1    total biomass     the regional trajectory: that region's departure from the year effect
 #   DBO 2    total biomass     as DBO 1
-# EACH ROW SHOWS THE MODEL THAT WINS THAT CELL IN fig2 (best in the skill tables), and each
+# EACH ROW SHOWS THE MODEL THAT WINS THAT CELL IN fig3 (best in the skill tables), and each
 # panel's label names its model.
 # Currently gam_dynamic for Global (richness) and rf_static for DBO 1 and DBO 2 (total biomass).
 #
@@ -818,21 +1170,21 @@ if (want(3)) {
 # functions.R).
 #
 # Left column: the component trajectory. Right column: the same panel as plain means (the network
-# mean for Global, the band mean for DBO 1 and DBO 2), nothing removed, so they retain the level
+# mean for Global, the region mean for DBO 1 and DBO 2), nothing removed, so they retain the level
 # and the 2013 step that the trajectory view takes out.
 #
 # The decomposition is applied WITHIN EACH BLOCK, as the canonical analysis does, so the
-# test-block numbers reproduce fig2. Each block is therefore centred on its own means, and the
+# test-block numbers reproduce fig3. Each block is therefore centred on its own means, and the
 # step at the boundary (the dashed rule) is not readable from the trajectory column.
 #
 # Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over the test years.
 # 2002 and 2008-2010 were not sampled, so the lines break there.
 #
-# Output: figures/fig4.{png,pdf}
+# Output: figures/fig5.{png,pdf}
 
-if (want(4)) {
+if (want(5)) {
   invisible(local({
-    # one row per panel: response, trajectory panel, the fig2 cell it shows, its saved tables
+    # one row per panel: response, trajectory panel, the fig3 cell it shows, its saved tables
     ROWS <- tibble(
       key = c("Global richness", "DBO 1 total", "DBO 2 total"),
       resp = c("Family richness", "Total biomass", "Total biomass"),
@@ -841,7 +1193,7 @@ if (want(4)) {
       part = c("tr_global", "tr_1", "tr_2"),
       name = c("alpha_richness", "total_biomass", "total_biomass")
     )
-    # each row shows the model that wins its cell in fig2
+    # each row shows the model that wins its cell in fig3
     ROWS <- ROWS %>%
       left_join(
         read_table("skill") %>% filter(best) %>% select(rung, part, model),
@@ -927,14 +1279,14 @@ if (want(4)) {
       ) &
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
     ggsave(
-      "figures/fig4.png",
+      "figures/fig5.png",
       g4,
       width = 180,
       height = 165,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig4.pdf", g4, width = 180, height = 165, units = "mm")
+    ggsave("figures/fig5.pdf", g4, width = 180, height = 165, units = "mm")
   }))
 }
 
@@ -942,9 +1294,9 @@ if (want(4)) {
 # figS2  Total biomass: prediction skill of all five models (supplementary)
 # ==============================================================================================
 #
-# fig2's cells for total biomass, with every model rather than only the best: the same
+# fig3's cells for total biomass, with every model rather than only the best: the same
 # decomposition of the test block (abundance distribution; global and regional trajectories;
-# station trajectory) and the same skill, 1 - SSE / SS_obs. Drawn in fig2's style, with shape the
+# station trajectory) and the same skill, 1 - SSE / SS_obs. Drawn in fig3's style, with shape the
 # model and colour total biomass's.
 #
 # THE AXIS IS CUT at CUT (-0.2). A model below it is drawn at the cut, its stem broken just above
@@ -957,8 +1309,8 @@ if (want(4)) {
 if (want("S2")) {
   invisible(local({
     CUT <- -0.2
-    COL <- "#68481F" # total biomass, as in fig2
-    GROUND <- "#F2F0EF" # fig2's ground under negative skill
+    COL <- "#68481F" # total biomass, as in fig3
+    GROUND <- "#F2F0EF" # fig3's ground under negative skill
     acc <- read_table("skill", RESPONSES["total"])
     invisible(read_best()) # stops if 07 tested other winners
 
@@ -1092,12 +1444,12 @@ if (want("S2")) {
 }
 
 # ==============================================================================================
-# figS3, figS4  SHAP attribution of prediction skill and bias, RF dynamic (supplementary)
+# fig6, figS3  SHAP attribution of prediction skill and bias, RF dynamic
 # ==============================================================================================
 #
-# How each variable moves RF dynamic's test-set skill in fig2's abundance distribution and
+# How each variable moves RF dynamic's test-set skill in fig3's abundance distribution and
 # trajectories, and its bias:
-#   figS3  total biomass       figS4  family richness
+#   fig6   total biomass       figS3  family richness (supplementary)
 # Panels, row by row: abundance distribution, Global, DBO 1, DBO 2, DBO 3, bias.
 #
 # Reads data/<response>_shap_attribution.rds from scripts 04 and 05: TreeSHAP of the saved
@@ -1110,9 +1462,9 @@ if (want("S2")) {
 # the bias the forest would have with every variable at its training average, and the others
 # each variable's push on the mean prediction; all its bars add up to the bias.
 #
-# Output: figures/figS3.{png,pdf}, figures/figS4.{png,pdf}
+# Output: figures/fig6.{png,pdf}, figures/figS3.{png,pdf}
 
-if (want("S3", "S4")) {
+if (want(6, "S3")) {
   invisible(local({
     PARTS <- c(
       ab = "Abundance distribution",
@@ -1216,9 +1568,11 @@ if (want("S3", "S4")) {
       )
     }
 
-    if (want("S3")) {
-      draw("total_biomass", "total biomass", "figS3")
+    if (want(6)) {
+      draw("total_biomass", "total biomass", "fig6")
     }
-    if (want("S4")) draw("alpha_richness", "family richness", "figS4")
+    if (want("S3")) {
+      draw("alpha_richness", "family richness", "figS3")
+    }
   }))
 }
