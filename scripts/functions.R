@@ -56,7 +56,7 @@
 # positive in >= MIN_YEARS test years, and only if there are >= MIN_TEST_STN such stations.
 #
 # SKILL (skill_of). Sequential projections station -> year -> region:year -> residual of the
-# error and of the observations (four_parts), giving the abundance distribution and the global,
+# error and of the observations (four_parts), giving the spatial distribution and the global,
 # regional and station trajectories, with the regional trajectory split by region;
 # skill = 1 - SSE / SS_obs per part, pooled over taxa.
 
@@ -301,7 +301,7 @@ fit_response <- function(d, rung, col, resp, E) {
 
 # Sequential projections station -> year -> region:year -> residual of one vector over one
 # taxon's test block. The four pieces are returned row by row and sum to v minus its mean:
-#   abundance   the station means, centred on the grand mean
+#   spatial     the station means, centred on the grand mean
 #   global      the year effect after the station means
 #   regional    each region's departure from the year effect
 #   station     what is left at one station in one year
@@ -311,7 +311,7 @@ four_parts <- function(v, stn, year, reg) {
   f2 <- fitted(lm(v ~ factor(stn) + factor(year)))
   f3 <- fitted(lm(v ~ factor(stn) + factor(year) + factor(ry)))
   list(
-    abundance = as.numeric(f1 - mean(v)),
+    spatial = as.numeric(f1 - mean(v)),
     global = as.numeric(f2 - f1),
     regional = as.numeric(f3 - f2),
     station = as.numeric(v - f3)
@@ -323,7 +323,7 @@ PARTS <- c("ab", "tr_global", "tr_1", "tr_2", "tr_3", "st")
 part_of <- function(q, k, reg) {
   switch(
     k,
-    ab = q$abundance,
+    ab = q$spatial,
     tr_global = q$global,
     tr_1 = q$regional * (reg == "1"),
     tr_2 = q$regional * (reg == "2"),
@@ -389,7 +389,7 @@ best_per_cell <- function(skill) {
 
 # Every part is a deviation from a taxon's mean, so the level of the predictions is not in them.
 # It is the fifth term of the same split of the squared error, checked for every taxon:
-#   SSE_total = n * bias^2 + SSE_abundance + SSE_global + SSE_regional + SSE_station
+#   SSE_total = n * bias^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 # with bias = mean(predicted) - mean(observed) on the modelled scale. Pooled over a rung's taxa
 # as a ratio of sums, so a rare taxon with a near-zero mean cannot inflate the percentage:
 #   pct    = 100 * sum(n * bias) / sum(n * mean observed)
@@ -437,11 +437,11 @@ parts_of_rows <- function(preds) {
       t %>%
         select(rung, model, taxon, stn, DBOreg, year, y, p) %>%
         mutate(
-          y_abundance = qy$abundance,
+          y_spatial = qy$spatial,
           y_global = qy$global,
           y_regional = qy$regional,
           y_station = qy$station,
-          p_abundance = qp$abundance,
+          p_spatial = qp$spatial,
           p_global = qp$global,
           p_regional = qp$regional,
           p_station = qp$station

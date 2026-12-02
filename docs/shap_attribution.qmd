@@ -11,9 +11,9 @@ format:
 
 # The question
 
-Figure 3 reports how well the models predict each part of the variation: the abundance
+Figure 3 reports how well the models predict each part of the variation: the spatial
 distribution, the global trajectory, the regional trajectories and the station trajectory.
-Figures 6 and S3 ask which environmental variables are responsible. For the abundance
+Figures 6 and S3 ask which environmental variables are responsible. For the spatial
 distribution and the global and regional trajectories, how much of the dynamic random forest's
 skill does each variable bring, and does any variable make the predictions worse? And which
 variables account for the forest's bias, the level error of figure S1?
@@ -71,7 +71,7 @@ the property the next step relies on.
 # Putting the contributions through the decomposition
 
 The companion methods note (*Decomposing out-of-sample prediction error*) splits any column of
-numbers, indexed by station and year, into four parts: $a_{it}[\,\cdot\,]$, the abundance
+numbers, indexed by station and year, into four parts: $d_{it}[\,\cdot\,]$, the spatial
 distribution; $g_{it}[\,\cdot\,]$, the global trajectory; $r_{it}[\,\cdot\,]$, the regional
 trajectory; and $s_{it}[\,\cdot\,]$, the station trajectory. For the skill in figure 3 it is
 applied to the observations $y$ and to the predictions $\hat{y}$. Here it is also applied to the

@@ -60,7 +60,7 @@ stopifnot(n - (n_stn + n_ry) >= 15)
 
 # Three nested regressions, each adding one effect. The order is fixed: station first, so
 # everything that never changes at a station (including the north-south gradient) is the
-# abundance distribution; then year; then region-year.
+# spatial distribution; then year; then region-year.
 
 # Step 1: station alone. The fitted value of a one-factor regression is the group mean, so f1
 # is each row's station mean.
@@ -76,14 +76,14 @@ y_f2 <- fitted(lm(y ~ factor(stn) + factor(year)))
 y_f3 <- fitted(lm(y ~ factor(stn) + factor(year) + factor(ry)))
 
 # The four parts are the differences between the steps
-y_abundance <- y_f1 - mean(y) # station means, centred on the grand mean
+y_spatial <- y_f1 - mean(y) # station means, centred on the grand mean
 y_global <- y_f2 - y_f1 # the year effect: the global trajectory
 y_regional <- y_f3 - y_f2 # each region's departure from it: the regional trajectory
 y_station <- y - y_f3 # what is left at one station in one year: the station trajectory
 
 # They add back up to y minus its mean, row by row
 stopifnot(all.equal(
-  unname(y_abundance + y_global + y_regional + y_station),
+  unname(y_spatial + y_global + y_regional + y_station),
   y - mean(y)
 ))
 
@@ -96,15 +96,15 @@ split(round(unname(y_regional), 3), ry)
 
 # Each step is a projection onto a bigger set of effects, so the four parts are uncorrelated
 # (orthogonal): their cross-products are zero ...
-sum(y_abundance * y_global)
+sum(y_spatial * y_global)
 sum(y_global * y_regional)
 sum(y_regional * y_station)
 # ... and therefore their sums of squares add up to the total
 sum((y - mean(y))^2)
-sum(y_abundance^2) + sum(y_global^2) + sum(y_regional^2) + sum(y_station^2)
+sum(y_spatial^2) + sum(y_global^2) + sum(y_regional^2) + sum(y_station^2)
 stopifnot(all.equal(
   sum((y - mean(y))^2),
-  sum(y_abundance^2) + sum(y_global^2) + sum(y_regional^2) + sum(y_station^2)
+  sum(y_spatial^2) + sum(y_global^2) + sum(y_regional^2) + sum(y_station^2)
 ))
 
 # 4  The regional part, region by region ---------------------------------------
@@ -116,7 +116,7 @@ y_dbo2 <- y_regional * (reg == "2")
 y_dbo3 <- y_regional * (reg == "3")
 stopifnot(all.equal(y_dbo1 + y_dbo2 + y_dbo3, y_regional))
 
-# The six parts of fig3 are therefore: abundance, global, DBO 1, DBO 2, DBO 3, station.
+# So the six parts of fig3 are: spatial distribution, global, DBO 1, DBO 2, DBO 3, station.
 
 # 5  The same parts of the error -----------------------------------------------
 
@@ -128,7 +128,7 @@ e_f1 <- fitted(lm(e ~ factor(stn)))
 e_f2 <- fitted(lm(e ~ factor(stn) + factor(year)))
 e_f3 <- fitted(lm(e ~ factor(stn) + factor(year) + factor(ry)))
 
-e_abundance <- e_f1 - mean(e)
+e_spatial <- e_f1 - mean(e)
 e_global <- e_f2 - e_f1
 e_regional <- e_f3 - e_f2
 e_station <- e - e_f3
@@ -148,14 +148,14 @@ stopifnot(all.equal(unname(e_global), unname(y_global - p_global)))
 # 6  Sums of squares and skill -------------------------------------------------
 
 # For each part: SS_obs is how much there is to predict, SSE how much the model missed.
-SS_obs_ab <- sum(y_abundance^2)
+SS_obs_spatial <- sum(y_spatial^2)
 SS_obs_global <- sum(y_global^2)
 SS_obs_dbo1 <- sum(y_dbo1^2)
 SS_obs_dbo2 <- sum(y_dbo2^2)
 SS_obs_dbo3 <- sum(y_dbo3^2)
 SS_obs_station <- sum(y_station^2)
 
-SSE_ab <- sum(e_abundance^2)
+SSE_spatial <- sum(e_spatial^2)
 SSE_global <- sum(e_global^2)
 SSE_dbo1 <- sum(e_dbo1^2)
 SSE_dbo2 <- sum(e_dbo2^2)
@@ -166,15 +166,16 @@ SSE_station <- sum(e_station^2)
 #   1   the model gets that part exactly right
 #   0   no better than predicting nothing for that part (a flat line: SSE = SS_obs)
 #   < 0 worse than that: the predicted part moves the wrong way or too much
-skill_ab <- 1 - SSE_ab / SS_obs_ab
+skill_spatial <- 1 - SSE_spatial / SS_obs_spatial
 skill_global <- 1 - SSE_global / SS_obs_global
 skill_dbo1 <- 1 - SSE_dbo1 / SS_obs_dbo1
 skill_dbo2 <- 1 - SSE_dbo2 / SS_obs_dbo2
 skill_dbo3 <- 1 - SSE_dbo3 / SS_obs_dbo3
 skill_station <- 1 - SSE_station / SS_obs_station
 
+# Named with the keys the saved tables use: "ab" is the spatial distribution
 mine <- c(
-  ab = skill_ab,
+  ab = skill_spatial,
   tr_global = skill_global,
   tr_1 = skill_dbo1,
   tr_2 = skill_dbo2,
@@ -197,7 +198,7 @@ stopifnot(all.equal(
 # Total biomass is one series. Family and class biomass have many taxa, and skill_of() pools
 # them by adding up SSE and SS_obs over the scored taxa before dividing:
 #   skill = 1 - (SSE_taxon1 + SSE_taxon2 + ...) / (SS_obs_taxon1 + SS_obs_taxon2 + ...)
-# So a taxon with more to predict in a part counts more. Here for two families, abundance
+# So a taxon with more to predict in a part counts more. Here for two families, spatial
 # part only, RF dynamic: Maldanidae (16 stations) and Ophiuridae (6 stations).
 fam <- readRDS("data/family_biomass_preds.rds")
 a <- fam[fam$model == "rf_dynamic" & fam$taxon == "MALDANIDAE", ]
@@ -227,13 +228,13 @@ saved$model[saved$part == "tr_1"][which.max(saved$skill[saved$part == "tr_1"])]
 # Every part above is centred (each starts from a mean of zero), so none of them sees the level
 # of the predictions. The level is what is left: the mean error. With it, the whole squared
 # error is accounted for:
-#   sum(e^2) = n * mean(e)^2 + SSE_abundance + SSE_global + SSE_regional + SSE_station
+#   sum(e^2) = n * mean(e)^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 SSE_regional <- sum(e_regional^2)
 sum(e^2)
-n * mean(e)^2 + SSE_ab + SSE_global + SSE_regional + SSE_station
+n * mean(e)^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 stopifnot(all.equal(
   sum(e^2),
-  n * mean(e)^2 + SSE_ab + SSE_global + SSE_regional + SSE_station
+  n * mean(e)^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 ))
 
 # bias = mean predicted - mean observed (negative: the model predicts too little)
@@ -389,7 +390,7 @@ M_f2 <- fitted(lm(M ~ factor(stn) + factor(year)))
 M_f3 <- fitted(lm(M ~ factor(stn) + factor(year) + factor(ry)))
 
 M_mean <- matrix(colMeans(M), nrow = n, ncol = ncol(M), byrow = TRUE)
-M_ab <- M_f1 - M_mean # abundance distribution
+M_spatial <- M_f1 - M_mean # spatial distribution
 M_gl <- M_f2 - M_f1 # global trajectory
 M_rg <- M_f3 - M_f2 # regional trajectory
 M_st <- M - M_f3 # station trajectory
@@ -446,10 +447,10 @@ M_dbo1 <- M_rg * (reg == "1")
 M_dbo2 <- M_rg * (reg == "2")
 M_dbo3 <- M_rg * (reg == "3")
 
-contrib_ab <- (2 *
-  colSums(M_ab[, "y"] * M_ab[, vars]) -
-  colSums(M_ab[, vars] * M_ab[, "p"])) /
-  sum(M_ab[, "y"]^2)
+contrib_spatial <- (2 *
+  colSums(M_spatial[, "y"] * M_spatial[, vars]) -
+  colSums(M_spatial[, vars] * M_spatial[, "p"])) /
+  sum(M_spatial[, "y"]^2)
 contrib_dbo1 <- (2 *
   colSums(M_dbo1[, "y"] * M_dbo1[, vars]) -
   colSums(M_dbo1[, vars] * M_dbo1[, "p"])) /
@@ -468,7 +469,7 @@ contrib_st <- (2 *
   sum(M_st[, "y"]^2)
 
 # Each part's contributions add up to that part's skill (section 6)
-c(sum(contrib_ab), skill_ab)
+c(sum(contrib_spatial), skill_spatial)
 c(sum(contrib_dbo1), skill_dbo1)
 c(sum(contrib_dbo2), skill_dbo2)
 c(sum(contrib_dbo3), skill_dbo3)
@@ -476,7 +477,7 @@ c(sum(contrib_st), skill_station)
 
 # One table, as fig6 draws it: a row per variable, a column per part
 attribution <- cbind(
-  ab = contrib_ab,
+  ab = contrib_spatial,
   tr_global = contrib_gl,
   tr_1 = contrib_dbo1,
   tr_2 = contrib_dbo2,

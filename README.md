@@ -2,7 +2,7 @@
 
 R scripts and data for the manuscript titled "Spatio-temporal data do not bypass the space-time equivalence assumption in species distribution models".
 
-The analysis uses benthic infauna from the Distributed Biological Observatory (DBO) in the northern Bering and Chukchi seas: 16 stations in three regions (DBO 1–3), sampled in 16 years (2000, 2001, 2003–2007 and 2011–2019), 242 station-years in all. Five species distribution models are trained on 2000–2012 and predict 2013–2019 for four responses: family, class and total biomass and family richness (alpha). Their prediction error is split into the abundance distribution and the global, regional and station trajectories.
+The analysis uses benthic infauna from the Distributed Biological Observatory (DBO) in the northern Bering and Chukchi seas: 16 stations in three regions (DBO 1–3), sampled in 16 years (2000, 2001, 2003–2007 and 2011–2019), 242 station-years in all. Five species distribution models are trained on 2000–2012 and predict 2013–2019 for four responses: family, class and total biomass and family richness (alpha). Their prediction error is split into the spatial distribution and the global, regional and station trajectories.
 
 ## Data
 
@@ -78,7 +78,7 @@ The five models differ only in how the environment enters:
 - **Shared terms.** Every model includes depth, and the forests also include latitude and longitude.
 - **Phosphate** is excluded from all models.
 - **Fitting.** Forests are fitted taxon by taxon. Each GAM is fitted once across taxa, with taxon-level smooths.
-- **Skill.** Skill on the test years is split into four parts: abundance distribution, global trajectory, regional trajectory and station trajectory.
+- **Skill.** Skill on the test years is split into four parts: spatial distribution, global trajectory, regional trajectory and station trajectory.
 - **Randomization test.** Each value in figure 3 is compared with the same model trained on data whose response has been shuffled among the training rows within each taxon, which breaks the link with the environment. The one-sided p value is the share of 1000 shuffles whose skill reaches the observed value.
 
 ### Figures
@@ -86,11 +86,11 @@ The five models differ only in how the environment enters:
 | figure | content |
 |---|---|
 | 1 | study area: stations and regions |
-| 2 | decomposing prediction skill, step by step: how the observations are split into the abundance distribution and the global, regional and station trajectories, and how each part of the predictions is compared with the same part of the observations (family richness, GAM dynamic) |
+| 2 | decomposing prediction skill, step by step: how the observations are split into the spatial distribution and the global, regional and station trajectories, and how each part of the predictions is compared with the same part of the observations (family richness, GAM dynamic) |
 | 3 | prediction skill by part of the decomposition, best model per cell; cells not significant in the randomization test are faded |
-| 4 | abundance distribution, observed vs predicted (total biomass and family richness) |
+| 4 | spatial distribution, observed vs predicted (total biomass and family richness) |
 | 5 | trajectories, best model per panel from figure 3: global trajectory of family richness, DBO 1 and DBO 2 regional trajectories of total biomass; observed in every year, predicted in the test years |
-| 6 | total biomass: SHAP attribution of the dynamic random forest's prediction skill to each variable, in the abundance distribution and the global and regional trajectories, and of its bias |
+| 6 | total biomass: SHAP attribution of the dynamic random forest's prediction skill to each variable, in the spatial distribution and the global and regional trajectories, and of its bias |
 | S1 | bias of each model, as a percentage of the observed mean (supplementary) |
 | S2 | total biomass: prediction skill of all five models in every part of the decomposition; axis cut at −0.2 (supplementary) |
 | S3 | family richness: as figure 6 (supplementary) |

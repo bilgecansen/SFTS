@@ -1,7 +1,7 @@
 # 07  Randomization test of every fig3 cell
 #
 # fig3 reports, for each response (family, class and total biomass, alpha richness) and each part
-# of the decomposition (abundance distribution; global, DBO 1, DBO 2 and DBO 3 trajectories;
+# of the decomposition (spatial distribution; global, DBO 1, DBO 2 and DBO 3 trajectories;
 # station trajectory), the skill of the best of the five models. This tests each of those 24
 # values against models trained on randomized data.
 #

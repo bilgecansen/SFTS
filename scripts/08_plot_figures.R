@@ -3,7 +3,7 @@
 #   fig1   study area map                                  (formerly scripts/plot_dbo_map.R)
 #   fig2   decomposing prediction skill, as a recipe       (family richness, GAM dynamic)
 #   fig3   skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
-#   fig4   abundance distribution, observed vs predicted   (total biomass, family richness)
+#   fig4   spatial distribution, observed vs predicted     (total biomass, family richness)
 #   fig5   trajectory predictions, best model per panel    (family richness Global; total
 #                                                           biomass DBO 1 and DBO 2)
 #   figS1  bias, percent of the observed mean (supplementary; formerly scripts/plot_dbo_bias.R)
@@ -378,12 +378,12 @@ if (want(1)) {
 #
 # A methods figure. It explains how prediction skill is decomposed, on one series: family
 # richness, GAM dynamic, the 2013-2019 test block. GAM dynamic is used because it predicts some
-# parts well (abundance distribution, global trajectory) and others poorly (regional and station
+# parts well (spatial distribution, global trajectory) and others poorly (regional and station
 # trajectories), so the reader sees both.
 #
 # One row per step, read top to bottom:
 #   1  observed richness; remove the grand mean (the level, whose gap is the bias)
-#   2  average each station over its years: the abundance distribution
+#   2  average each station over its years: the spatial distribution
 #   3  remove the station means, then average all stations in each year: the global trajectory
 #   4  remove the global trajectory, then average each region in each year: the regional
 #      trajectory
@@ -419,15 +419,15 @@ if (want(2)) {
         year,
         y,
         p,
-        oa = y_abundance,
+        od = y_spatial,
         og = y_global,
         or = y_regional,
         os = y_station,
-        pa = p_abundance,
+        pd = p_spatial,
         pg = p_global,
         pr = p_regional,
         ps = p_station,
-        anom1 = y - mean(y) - oa, # after removing station means
+        anom1 = y - mean(y) - od, # after removing station means
         anom2 = anom1 - og # after removing the global trajectory
       )
     sh <- filter(r, stn %in% SHOW)
@@ -480,11 +480,11 @@ if (want(2)) {
     L2 <- ggplot(sh, aes(year, y - gm, group = stn, colour = region)) +
       zero +
       geom_line(linewidth = 0.4, alpha = 0.35) +
-      geom_line(aes(y = oa), linewidth = 1.3) +
+      geom_line(aes(y = od), linewidth = 1.3) +
       scale_colour_manual(values = COLR) +
       YR +
       labs(
-        title = "2  Abundance distribution",
+        title = "2  Spatial distribution",
         subtitle = "Average each station over its years\n"
       ) +
       theme_ill
@@ -557,16 +557,16 @@ if (want(2)) {
       theme(axis.line.x = element_blank(), axis.text.x = element_blank())
 
     ab <- r %>%
-      distinct(stn, region, oa, pa) %>%
-      arrange(oa) %>%
+      distinct(stn, region, od, pd) %>%
+      arrange(od) %>%
       mutate(i = row_number())
     R2 <- ggplot(ab, aes(i)) +
       zero +
-      geom_segment(aes(xend = i, y = oa, yend = pa), colour = GAP, linewidth = 2.2) +
-      geom_point(aes(y = oa), colour = OBS, size = 1.8) +
-      geom_point(aes(y = pa), colour = PRD, size = 1.8) +
+      geom_segment(aes(xend = i, y = od, yend = pd), colour = GAP, linewidth = 2.2) +
+      geom_point(aes(y = od), colour = OBS, size = 1.8) +
+      geom_point(aes(y = pd), colour = PRD, size = 1.8) +
       labs(
-        title = sprintf("Abundance distribution  prediction skill %+.2f", sk[["ab"]]),
+        title = sprintf("Spatial distribution  prediction skill %+.2f", sk[["ab"]]),
         subtitle = "Station means, all 16 stations,\nordered by the observed"
       ) +
       theme_ill +
@@ -749,12 +749,12 @@ if (want(2)) {
 #
 # ONE FIGURE, three panels:
 #
-#   Abundance distribution        the station effect, pooled over the whole network.
+#   Spatial distribution          the station effect, pooled over the whole network.
 #   Global and regional           the network-wide year effect (leftmost), then each
 #     trajectory                  region's departure from it.
 #   Station trajectory            what is left at one station in one year, pooled.
 #
-# ONLY THE REGIONAL TRAJECTORY IS SPLIT BY REGION. The abundance distribution and the station
+# ONLY THE REGIONAL TRAJECTORY IS SPLIT BY REGION. The spatial distribution and the station
 # trajectory are network-wide quantities here; earlier versions split the first into its
 # between- and within-region parts and the second by region, which added eight points without
 # adding a distinction the argument uses.
@@ -764,7 +764,7 @@ if (want(2)) {
 # not. That piece is figures/figS1.png, and the two together account for the whole of
 # the squared error:
 #
-#   SSE_total = n * bias^2 + SSE_abundance + SSE_global + SSE_regional + SSE_station
+#   SSE_total = n * bias^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 #
 # TRAIN/TEST ONLY. LOSO has been retired from the workflow.
 #
@@ -800,7 +800,7 @@ if (want(3)) {
     XLEV <- c("All regions", "Global", "DBO 1", "DBO 2", "DBO 3")
     PANEL <- list(
       # panel letters lead the title; the indent lines the second row up under the first word
-      ab = list(lev = "ab", title = "a  Abundance\n    distribution"),
+      ab = list(lev = "ab", title = "a  Spatial\n    distribution"),
       tr = list(
         lev = c("tr_global", "tr_1", "tr_2", "tr_3"),
         title = "b  Global and regional trajectory"
@@ -943,7 +943,7 @@ if (want(3)) {
 # so a model that is uniformly too low scores exactly as well as one that is not. The level
 # itself is the fifth term of the same partition, and it is the bias:
 #
-#   SSE_total = n * bias^2 + SSE_abundance + SSE_global + SSE_regional + SSE_station
+#   SSE_total = n * bias^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 #
 # That identity is checked taxon by taxon in bias_of() (functions.R). Between this figure and
 # the main one the whole of the squared error is therefore accounted for.
@@ -1053,18 +1053,18 @@ if (want("S1")) {
 }
 
 # ==============================================================================================
-# fig4  Abundance distribution, observed against predicted
+# fig4  Spatial distribution, observed against predicted
 # ==============================================================================================
 #
-# The abundance-distribution cells of fig3 as scatters, for the two single-series responses:
+# The spatial-distribution cells of fig3 as scatters, for the two single-series responses:
 #
 #   Total biomass, Family richness
 #
-# Each panel shows the model that wins that response's abundance-distribution cell in fig3
+# Each panel shows the model that wins that response's spatial-distribution cell in fig3
 # (best in the skill tables of 04 and 05).
 #
 # One point per station: its mean over the test years (2013-2019), observed against predicted.
-# That IS the abundance distribution component -- the decomposition takes the station effect as
+# That IS the spatial distribution component -- the decomposition takes the station effect as
 # fitted(lm(v ~ station)), the station mean, centred on the grand mean. Plotting uncentred means
 # shifts both axes by the same constant. Total biomass is on the fourth-root scale the model is
 # fitted on. The dashed line is 1:1.
@@ -1094,7 +1094,7 @@ if (want(4)) {
     )
 
     preds <- read_table("preds") %>% filter(holdout == "Train/test")
-    # each panel shows the model that wins the abundance-distribution cell in fig3
+    # each panel shows the model that wins the spatial-distribution cell in fig3
     best <- read_table("skill") %>% filter(best, part == "ab")
 
     panel <- function(P) {
@@ -1135,7 +1135,7 @@ if (want(4)) {
     g <- wrap_plots(map(PANELS, panel), nrow = 1) +
       plot_layout(guides = "collect") +
       plot_annotation(
-        title = "Abundance distribution predictions",
+        title = "Spatial distribution predictions",
         theme = theme(plot.title = element_text(size = 11))
       ) &
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
@@ -1295,7 +1295,7 @@ if (want(5)) {
 # ==============================================================================================
 #
 # fig3's cells for total biomass, with every model rather than only the best: the same
-# decomposition of the test block (abundance distribution; global and regional trajectories;
+# decomposition of the test block (spatial distribution; global and regional trajectories;
 # station trajectory) and the same skill, 1 - SSE / SS_obs. Drawn in fig3's style, with shape the
 # model and colour total biomass's.
 #
@@ -1324,7 +1324,7 @@ if (want("S2")) {
     )
     XLEV <- c("All regions", "Global", "DBO 1", "DBO 2", "DBO 3")
     TTL <- c(
-      ab = "a  Abundance\n    distribution",
+      ab = "a  Spatial\n    distribution",
       tr = "b  Global and regional trajectory",
       st = "c  Station\n    trajectory"
     )
@@ -1447,10 +1447,10 @@ if (want("S2")) {
 # fig6, figS3  SHAP attribution of prediction skill and bias, RF dynamic
 # ==============================================================================================
 #
-# How each variable moves RF dynamic's test-set skill in fig3's abundance distribution and
+# How each variable moves RF dynamic's test-set skill in fig3's spatial distribution and
 # trajectories, and its bias:
 #   fig6   total biomass       figS3  family richness (supplementary)
-# Panels, row by row: abundance distribution, Global, DBO 1, DBO 2, DBO 3, bias.
+# Panels, row by row: spatial distribution, Global, DBO 1, DBO 2, DBO 3, bias.
 #
 # Reads data/<response>_shap_attribution.rds from scripts 04 and 05: TreeSHAP of the saved
 # rf_dynamic forest, with each part's skill and the bias split exactly across the variables
@@ -1467,7 +1467,7 @@ if (want("S2")) {
 if (want(6, "S3")) {
   invisible(local({
     PARTS <- c(
-      ab = "Abundance distribution",
+      ab = "Spatial distribution",
       tr_global = "Global",
       tr_1 = "DBO 1",
       tr_2 = "DBO 2",

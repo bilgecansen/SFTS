@@ -37,8 +37,8 @@ and form four differences:
 
 $$
 \begin{aligned}
-a_{it} &= \bar{y}_{i} - \bar{y}
-  \qquad &&\text{abundance distribution} \\
+d_{it} &= \bar{y}_{i} - \bar{y}
+  \qquad &&\text{spatial distribution} \\
 g_{it} &= \bar{y}_{t} - \bar{y}
   \qquad &&\text{global trajectory} \\
 r_{it} &= \bar{y}_{gt} - \bar{y}_{g} - \bar{y}_{t} + \bar{y}
@@ -64,7 +64,7 @@ parts read directly:
 
 $$
 \begin{aligned}
-a_{it} &= \left( \bar{y}_{i} - \bar{y} \right)
+d_{it} &= \left( \bar{y}_{i} - \bar{y} \right)
   \qquad &&\text{station's level, against the network's} \\
 g_{it} &= \left( \bar{y}_{t} - \bar{y} \right)
   \qquad &&\text{network's move in year } t \\
@@ -101,7 +101,7 @@ $(+1) - (+0.5) = +0.5$.
 The four add back to the observation exactly:
 
 $$
-y_{it} = \bar{y} + a_{it} + g_{it} + r_{it} + s_{it}.
+y_{it} = \bar{y} + d_{it} + g_{it} + r_{it} + s_{it}.
 $$
 
 ## A worked example
@@ -110,7 +110,7 @@ Four stations, two in a northern region and two in a southern one, sampled in tw
 The south is richer and rising; the north is poorer and flat to falling. The grand mean is
 $\bar y = 9$.
 
-| Station | Region | Year | $y_{it}$ | $a_{it}$ | $g_{it}$ | $r_{it}$ | $s_{it}$ | sum |
+| Station | Region | Year | $y_{it}$ | $d_{it}$ | $g_{it}$ | $r_{it}$ | $s_{it}$ | sum |
 |:--|:--|--:|--:|--:|--:|--:|--:|--:|
 | N1 | North | 2010 | 8 | $-2$ | $-0.5$ | $1$ | $0.5$ | 8 |
 | N1 | North | 2011 | 6 | $-2$ | $0.5$ | $-1$ | $-0.5$ | 6 |
@@ -134,7 +134,7 @@ Squaring and summing over all observations, the four parts partition the total v
 $$
 \sum_{i,t} \left( y_{it} - \bar{y} \right)^{2}
 \;=\;
-\underbrace{\sum_{i,t} a_{it}^{2}}_{\mathrm{SS}_{a}}
+\underbrace{\sum_{i,t} d_{it}^{2}}_{\mathrm{SS}_{d}}
 + \underbrace{\sum_{i,t} g_{it}^{2}}_{\mathrm{SS}_{g}}
 + \underbrace{\sum_{i,t} r_{it}^{2}}_{\mathrm{SS}_{r}}
 + \underbrace{\sum_{i,t} s_{it}^{2}}_{\mathrm{SS}_{s}}.
@@ -161,8 +161,8 @@ e_{it} = y_{it} - \hat{y}_{it}
 $$
 
 be the prediction error. We compute the four parts once from the observations, giving
-$\mathrm{SS}_{a}, \dots, \mathrm{SS}_{s}$, and once from the errors, replacing $y$ by $e$
-throughout, giving $\mathrm{SSE}_{a}, \dots, \mathrm{SSE}_{s}$.
+$\mathrm{SS}_{d}, \dots, \mathrm{SS}_{s}$, and once from the errors, replacing $y$ by $e$
+throughout, giving $\mathrm{SSE}_{d}, \dots, \mathrm{SSE}_{s}$.
 
 For the errors we keep the mean term as well, since predictions may be biased high or low
 overall:
@@ -170,7 +170,7 @@ overall:
 $$
 \sum_{i,t} e_{it}^{2}
 = \underbrace{n \, \bar{e}^{\,2}}_{\text{bias}}
-+ \mathrm{SSE}_{a} + \mathrm{SSE}_{g} + \mathrm{SSE}_{r} + \mathrm{SSE}_{s},
++ \mathrm{SSE}_{d} + \mathrm{SSE}_{g} + \mathrm{SSE}_{r} + \mathrm{SSE}_{s},
 $$
 
 with $n$ the number of observations. This is a useful arithmetic check: the parts and the
@@ -185,7 +185,7 @@ $$
                             {\text{observed sum of squares for that part}},
 $$
 
-so, for the abundance distribution, $\text{skill}_{a} = 1 - \mathrm{SSE}_{a}/\mathrm{SS}_{a}$,
+so, for the spatial distribution, $\text{skill}_{d} = 1 - \mathrm{SSE}_{d}/\mathrm{SS}_{d}$,
 and likewise for the other three.
 
 The measure is on the same footing for every part, which is what makes them comparable.
@@ -206,27 +206,27 @@ Each taxon is modelled separately and yields its own observations and errors. We
 them by summing the sums of squares across taxa before taking the ratio,
 
 $$
-\text{skill}_{a}
-= 1 - \frac{\sum_{\text{taxa}} \mathrm{SSE}_{a}}{\sum_{\text{taxa}} \mathrm{SS}_{a}},
+\text{skill}_{d}
+= 1 - \frac{\sum_{\text{taxa}} \mathrm{SSE}_{d}}{\sum_{\text{taxa}} \mathrm{SS}_{d}},
 $$
 
 which weights each taxon by the variation it actually contributes on that axis. Averaging
 the individual skills instead would give a taxon with almost no variation the same weight
 as one that dominates the assemblage.
 
-# Splitting the abundance distribution by region {#sec-regions}
+# Splitting the spatial distribution by region {#sec-regions}
 
-The abundance-distribution term can be taken apart further, and doing so matters when
+The spatial-distribution term can be taken apart further, and doing so matters when
 regions differ strongly in overall level. Add and subtract the regional mean:
 
 $$
-a_{it} \;=\; \underbrace{\left( \bar{y}_{g} - \bar{y} \right)}_{\text{between regions}}
+d_{it} \;=\; \underbrace{\left( \bar{y}_{g} - \bar{y} \right)}_{\text{between regions}}
 \;+\; \underbrace{\left( \bar{y}_{i} - \bar{y}_{g} \right)}_{\text{within region}} .
 $$
 
 The first says how far region $g$ sits above or below the network; the second how far
 station $i$ sits above or below its own region. Their squares add, as before:
-$\mathrm{SS}_{a} = \mathrm{SS}_{\text{between}} + \mathrm{SS}_{\text{within}}$. In the
+$\mathrm{SS}_{d} = \mathrm{SS}_{\text{between}} + \mathrm{SS}_{\text{within}}$. In the
 worked example, $116 = 98 + 18$ — five sixths of the apparent spatial variation is the
 contrast between the two regions rather than among stations inside them.
 
@@ -307,7 +307,7 @@ On the complete worked example:
 | Model | Unexplained | Reduction | Part |
 |:--|--:|--:|:--|
 | grand mean only | 128 | | |
-| + station | 12 | 116 | abundance distribution |
+| + station | 12 | 116 | spatial distribution |
 | + year | 10 | 2 | global trajectory |
 | + region-by-year | 2 | 8 | regional trajectory |
 | what remains | | 2 | station trajectory |
@@ -331,7 +331,7 @@ Three terms are fitted but four parts are reported. The fourth is the leftover, 
 
 | Term | Position | What is left for it to claim | Part |
 |:--|:--|:--|:--|
-| `station` | 1st | each station's own level, including every time-invariant difference between regions | abundance distribution |
+| `station` | 1st | each station's own level, including every time-invariant difference between regions | spatial distribution |
 | `year` | 2nd | the year effect common to the whole network, after station levels | global trajectory |
 | `region:year` | 3rd | how each region departs from that common year effect | regional trajectory |
 | `Residuals` | — | what remains at one station in one year | station trajectory |
@@ -366,7 +366,7 @@ whichever enters first, so the order is a choice and must be stated.
 
 Stations are nested within regions, so the difference between regions belongs to the
 station term and to the region-by-year term alike. Entering station first assigns it to the
-abundance distribution, which is where it belongs, since it does not change over time.
+spatial distribution, which is where it belongs, since it does not change over time.
 Entering the network-wide year effect second leaves region-by-year carrying only the
 departure from that common signal.
 
@@ -455,8 +455,8 @@ Applied to the observations $y$, writing $\bar{y}$ for the grand mean as before:
 
 $$
 \begin{aligned}
-a_{it}[y] &= F_{1}[y]_{it} - \bar{y}
-  \qquad &&\text{abundance distribution} \\
+d_{it}[y] &= F_{1}[y]_{it} - \bar{y}
+  \qquad &&\text{spatial distribution} \\
 g_{it}[y] &= F_{2}[y]_{it} - F_{1}[y]_{it}
   \qquad &&\text{global trajectory} \\
 r_{it}[y] &= F_{3}[y]_{it} - F_{2}[y]_{it}
@@ -472,7 +472,7 @@ by the levels below it: the global trajectory contains no station-level informat
 whatsoever. That is the same orthogonality that makes the sums of squares add up in Section 3.
 
 The same four formulas with the predictions $\hat{y}$ in place of $y$ throughout give
-$a_{it}[\hat{y}], g_{it}[\hat{y}], r_{it}[\hat{y}], s_{it}[\hat{y}]$ — what the *model* says
+$d_{it}[\hat{y}], g_{it}[\hat{y}], r_{it}[\hat{y}], s_{it}[\hat{y}]$ — what the *model* says
 each part of the variation is. Note that $F_{k}[\hat{y}]$ is a fit to the predictions; it is
 not itself a prediction, and the ladder plays no part in the model.
 
@@ -523,7 +523,7 @@ gives back the definitions of Section 2 exactly:
 
 $$
 \begin{aligned}
-a_{it} &= F_{1}[y]_{it} - \bar{y} &&= \bar{y}_{i} - \bar{y} \\
+d_{it} &= F_{1}[y]_{it} - \bar{y} &&= \bar{y}_{i} - \bar{y} \\
 g_{it} &= F_{2}[y]_{it} - F_{1}[y]_{it} &&= \bar{y}_{t} - \bar{y} \\
 r_{it} &= F_{3}[y]_{it} - F_{2}[y]_{it}
   &&= \bar{y}_{gt} - \bar{y}_{g} - \bar{y}_{t} + \bar{y} \\
@@ -560,7 +560,7 @@ the subtraction removes it.
 The reason behind the algebra is the balance of the design. With every station present in
 every year, each year mean is taken over the *same* set of stations, so the station levels
 contribute the identical amount to every year mean — and that amount is $\bar{y}$, because the
-station deviations $a_{it}$ sum to zero across the network. Subtracting the grand mean
+station deviations $d_{it}$ sum to zero across the network. Subtracting the grand mean
 therefore removes the station effect in one stroke; there is nothing left for an explicit
 station term to do.
 
