@@ -1,6 +1,6 @@
-# SFTS
+# arctic-benthos-predictability
 
-R scripts and data for the manuscript titled "Spatio-temporal data do not bypass the space-time equivalence assumption in species distribution models".
+R scripts and data for the manuscript titled "Decomposing predictions reveals the limits to predictability in Arctic benthic communities".
 
 The analysis uses benthic infauna from the Distributed Biological Observatory (DBO) in the northern Bering and Chukchi seas: 16 stations in three regions (DBO 1–3), sampled in 16 years (2000, 2001, 2003–2007 and 2011–2019), 242 station-years in all. Five species distribution models are trained on 2000–2012 and predict 2013–2019 for four responses: family, class and total biomass and family richness (alpha). Their prediction error is split into the spatial distribution and the global, regional and station trajectories.
 
