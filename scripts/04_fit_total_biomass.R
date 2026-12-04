@@ -6,7 +6,7 @@
 #
 # Input   data/dbo_class.csv                   the "Total" rows
 #         data/decomp_dbo_traintest.rds        from 01, via setup_env()
-#         data/dbo_env.csv                     breakup, via setup_env()
+#         data/dbo_env.csv                     ice breakup, via setup_env()
 # Output  data/total_biomass_preds.rds         test-block predictions: station-year x model
 #         data/total_biomass_skill.rds         skill per model and part, with the best model
 #         data/total_biomass_bias.rds          bias per model
@@ -28,11 +28,21 @@ res <- fit_response(d, rung = "total", col = "biomass", resp = fourth, E = E)
 save_response(res, "total_biomass")
 
 save_result(
-  trajectory_series(d, col = "biomass", resp = fourth, E = E, preds = res$preds),
+  trajectory_series(
+    d,
+    col = "biomass",
+    resp = fourth,
+    E = E,
+    preds = res$preds
+  ),
   "total_biomass",
   "trajectories"
 )
 
 sh <- shap_rf_dynamic(d, col = "biomass", resp = fourth, E = E)
 save_result(sh, "total_biomass", "shap_rf_dynamic")
-save_result(shap_attribution(sh, res$preds), "total_biomass", "shap_attribution")
+save_result(
+  shap_attribution(sh, res$preds),
+  "total_biomass",
+  "shap_attribution"
+)

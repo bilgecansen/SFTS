@@ -8,7 +8,7 @@
 #
 # Input   data/dbo_richness.csv                richness per station-year
 #         data/decomp_dbo_traintest.rds        from 01, via setup_env()
-#         data/dbo_env.csv                     breakup, via setup_env()
+#         data/dbo_env.csv                     ice breakup, via setup_env()
 # Output  data/alpha_richness_preds.rds        test-block predictions: station-year x model
 #         data/alpha_richness_skill.rds        skill per model and part, with the best model
 #         data/alpha_richness_bias.rds         bias per model

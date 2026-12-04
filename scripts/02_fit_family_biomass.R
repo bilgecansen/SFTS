@@ -8,7 +8,7 @@
 # Input   data/dbo_family.csv               each family at the stations where it meets the
 #                                           inclusion criteria, zeros kept
 #         data/decomp_dbo_traintest.rds     from 01, via setup_env()
-#         data/dbo_env.csv                  breakup, via setup_env()
+#         data/dbo_env.csv                  ice breakup, via setup_env()
 # Output  data/family_biomass_preds.rds     test-block predictions: family x station-year x model
 #         data/family_biomass_skill.rds     skill per model and part, with the best model
 #         data/family_biomass_bias.rds      bias per model

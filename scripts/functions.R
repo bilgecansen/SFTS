@@ -16,7 +16,7 @@
 #   rf_dynamic   Depth + Lat/Long + the raw spatiotemporal values
 #
 #   rf_svc       Depth+ Lat/Long + all four components of every in-situ variable +
-#                the three temporal components of breakup
+#                the three temporal components of ice breakup
 #
 #   gam_static   the static covariates as penalised smooths, WITHOUT Lat/Long
 #
@@ -44,7 +44,7 @@
 # PHOSPHATE IS EXCLUDED from every model. Its test values run to 11.6 training standard
 # deviations beyond the training maximum, and GDM shrank its I-spline to exactly zero.
 #
-# breakup enters the svc model only, temporal components only. Between stations the ice
+# Ice breakup enters the svc model only, temporal components only. Between stations the ice
 # variables correlate 0.77-0.97 with each other and 0.99 with latitude, so a spatial ice term
 # re-labels position that Lat/Long already carry.
 #
@@ -82,15 +82,36 @@ TCOMP <- c("global", "regional", "residual")
 comps <- c("spatial", TCOMP)
 MODELS <- c("rf_static", "rf_dynamic", "rf_svc", "gam_static", "gam_dynamic")
 
+# Reads one CSV file from the data folder.
+#
+# Inputs
+#   f        the file name inside data/, e.g. "dbo_family.csv"
+# Output
+#   a tibble with the file's contents
 rd <- function(f) read_csv(file.path("data", f), show_col_types = FALSE)
+
+# The fourth-root transform, applied to biomass before modelling.
+#
+# Inputs
+#   b        a numeric vector of non-negative values (biomass)
+# Output
+#   a numeric vector the length of b: each value to the power 1/4
 fourth <- function(b) b^0.25
 
 # Environment ------------------------------------------------------------------
 
-# data/decomp_dbo_traintest.rds (from 01) plus breakup from data/dbo_env.csv, decomposed within
-# each block into its three temporal components. Returns the station-year table and the term
-# list of every model.
-
+# Splits one variable into its three temporal components within one block (training or test),
+# by sequential projections station -> year -> region:year, as four_parts() does. Used for
+# ice breakup, which is not in 01's table. No _spatial column is made: ice breakup enters the
+# models through its temporal components only.
+#
+# Inputs
+#   x        the station-year table of one block, with columns StationNme, DataYear and `v`
+#   v        the name of the variable to split (a string, e.g. "breakup")
+#   reg      the region ("1", "2" or "3") of each row of x
+# Output
+#   x with three new columns, <v>_global, <v>_regional and <v>_residual. The variable is
+#   centred on its block mean before the split.
 decompose <- function(x, v, reg) {
   stn <- factor(x$StationNme)
   yr <- factor(x$DataYear)
@@ -105,8 +126,24 @@ decompose <- function(x, v, reg) {
   x
 }
 
+# Builds the environmental table and the predictor lists of every model. Reads
+# data/decomp_dbo_traintest.rds (from 01), drops phosphate, adds ice breakup from
+# data/dbo_env.csv and splits ice breakup within each block with decompose().
+#
+# Inputs
+#   none
+# Output
+#   a list with two elements:
+#     env       the station-year table, one row per station and year in both blocks, with
+#               columns set ("train" or "test"), StationNme, DataYear, DBOreg, Depth,
+#               Latitude, Longitude, every variable raw and as its four components
+#               (_spatial, _global, _regional, _residual), and ice breakup raw and as its three
+#               temporal components
+#     TM        the predictor names of every model, as character vectors: vars (the in-situ
+#               variables), sp (their _spatial columns), static, dynamic, svc, rf_static and
+#               rf_dynamic
 setup_env <- function() {
-  # breakup; a station with no ice that year already carries its 2000-2019 median
+  # ice breakup; a station with no ice that year already carries its 2000-2019 median
   ice <- rd("dbo_env.csv") %>%
     select(StationNme, DataYear, all_of(BU))
   stopifnot(!anyNA(ice[[BU]]))
@@ -137,7 +174,7 @@ setup_env <- function() {
       "Depth",
       XY,
       as.vector(t(outer(v, comps, paste, sep = "_"))),
-      # breakup enters the decomposed model as temporal components only:
+      # ice breakup enters the decomposed model as temporal components only:
       # between stations the ice variables correlate 0.99 with latitude, so a
       # spatial ice term would restate position that Lat/Long already carries
       paste0(BU, "_", TCOMP)
@@ -149,7 +186,14 @@ setup_env <- function() {
   list(env = env, TM = TM)
 }
 
-# static predicts with the year's raw values placed into the _spatial slots
+# Puts each row's raw values for its year into the _spatial columns. This is how the static
+# models predict: trained on station means, predicting with the year's values.
+#
+# Inputs
+#   x        a table of rows to predict, with the raw and _spatial columns of every variable
+#   TM       the predictor lists, E$TM from setup_env()
+# Output
+#   x with each <variable>_spatial column replaced by the raw <variable> column
 as_static <- function(x, TM) {
   x[TM$sp] <- x[TM$vars]
   x
@@ -157,7 +201,15 @@ as_static <- function(x, TM) {
 
 # the two model classes --------------------------------------------------------
 
-# A forest's test-block predictions.
+# Fits one random forest (NTREE trees, seed 1) to the training rows of one taxon and predicts
+# the rows of te.
+#
+# Inputs
+#   terms    the names of the predictor columns
+#   tr       the training rows of one taxon, with the modelled response in column resp
+#   te       the rows to predict, with the same predictor columns
+# Output
+#   a numeric vector of predictions, one per row of te, on the modelled scale
 rf_fit <- function(terms, tr, te) {
   m <- ranger(
     as.formula(paste("resp ~", paste(terms, collapse = " + "))),
@@ -169,12 +221,35 @@ rf_fit <- function(terms, tr, te) {
   as.numeric(predict(m, data = as.data.frame(te))$predictions)
 }
 
+# Limits each predictor in te to the range it covers in tr, so a GAM is never asked to
+# extend a smooth beyond the training data.
+#
+# Inputs
+#   te       the rows to predict
+#   tr       the training rows
+#   terms    the names of the predictor columns to limit
+# Output
+#   te with every column in terms raised to its training minimum where below it and lowered to
+#   its training maximum where above it
 clamp <- function(te, tr, terms) {
   for (k in terms) {
     te[[k]] <- pmin(pmax(te[[k]], min(tr[[k]])), max(tr[[k]]))
   }
   te
 }
+
+# Fits one hierarchical GAM (the Pedersen et al. 2019 "GS" structure) to the training rows of
+# all taxa at once and predicts the rows of te.
+#
+# Inputs
+#   terms    the names of the predictor columns, each entered as a smooth
+#   tr       the training rows of all taxa, with the modelled response in column resp and
+#            taxon as a factor
+#   te       the rows to predict, with the same predictor columns and taxon
+#   spatial  TRUE adds the spatial smooth s(Latitude, Longitude) (gam_dynamic only)
+# Output
+#   a numeric vector of predictions, one per row of te, on the modelled scale and truncated
+#   at zero
 gam_fit <- function(terms, tr, te, spatial = FALSE) {
   L <- nlevels(tr$taxon)
   rhs <- if (L > 1) {
@@ -208,12 +283,26 @@ gam_fit <- function(terms, tr, te, spatial = FALSE) {
 
 # The training and test tables of one response ---------------------------------
 
-# d      the response table: StationNme, DataYear, taxon, and the value column `col`
-# resp   the transform of `col` that is modelled
+# Joins a response to the environmental table and applies the inclusion criteria. A taxon is
+# modelled if it is positive at >= MIN_STN training stations. It is scored at the test
+# stations where it was positive in training and positive in >= MIN_YEARS test years, and only
+# if there are >= MIN_TEST_STN such stations. Used by fit_response(), trajectory_series(),
+# shap_rf_dynamic() and 07_randomization_test.R, so all of them see exactly the same rows.
 #
-# Returns tr and te, with taxon as a factor over the taxa that pass.
-# Used by fit_response() and by 07_randomization_test.R, so both see exactly the same rows.
-
+# Inputs
+#   d        the response table, one row per station, year and taxon, with columns
+#            StationNme, DataYear, taxon and `col` (a single-series response has one taxon)
+#   col      the name of the value column in d (a string: "biomass" or "richness")
+#   resp     the function applied to `col` before modelling: fourth for biomass, identity
+#            for richness
+#   E        the list from setup_env(): env (the environmental table) and TM (the predictor
+#            lists)
+# Output
+#   a list with two elements. Each is a table of station-year rows joined to E$env, with the
+#   raw value in column value, the modelled response in column resp, and taxon as a factor
+#   over the taxa that pass:
+#     tr        every training row of those taxa
+#     te        the test rows that are scored
 prep_response <- function(d, col, resp, E) {
   d <- d %>%
     inner_join(E$env, by = c("StationNme", "DataYear")) %>%
@@ -246,11 +335,30 @@ prep_response <- function(d, col, resp, E) {
 
 # One response through all five models -----------------------------------------
 
-# rung   its label in the output tables (family, class, total, richness)
-# (d, col, resp as prep_response)
+# Fits the five models to one response and predicts its test block: the forests taxon by
+# taxon, the GAMs once across taxa.
 #
-# Returns preds: test-block predictions, long over MODELS.
-
+# Inputs
+#   d        the response table, one row per station, year and taxon, with columns
+#            StationNme, DataYear, taxon and `col` (a single-series response has one taxon)
+#   rung     the response's label in the output tables: "family", "class", "total" or
+#            "richness"
+#   col      the name of the value column in d (a string: "biomass" or "richness")
+#   resp     the function applied to `col` before modelling: fourth for biomass, identity
+#            for richness
+#   E        the list from setup_env(): env (the environmental table) and TM (the predictor
+#            lists)
+# Output
+#   a list with one element, preds: a tibble with one row per test row and model, and columns
+#     taxon     the taxon (a single-series response has one)
+#     DBOreg    the region ("1", "2" or "3")
+#     stn       the station name
+#     year      the sampling year
+#     y         the observed value, on the modelled scale
+#     model     one of MODELS
+#     p         the predicted value, on the modelled scale
+#     holdout   "Train/test"
+#     rung      as given
 fit_response <- function(d, rung, col, resp, E) {
   TM <- E$TM
   tt <- prep_response(d, col, resp, E)
@@ -299,12 +407,21 @@ fit_response <- function(d, rung, col, resp, E) {
 
 # Decomposition of a test block --------------------------------------------------
 
-# Sequential projections station -> year -> region:year -> residual of one vector over one
-# taxon's test block. The four pieces are returned row by row and sum to v minus its mean:
-#   spatial     the station means, centred on the grand mean
-#   global      the year effect after the station means
-#   regional    each region's departure from the year effect
-#   station     what is left at one station in one year
+# Splits one vector over one taxon's block into four parts, by sequential projections
+# station -> year -> region:year -> residual. The four parts add up to v minus its mean.
+#
+# Inputs
+#   v        a numeric vector, one value per station-year row (observed, predicted, error or
+#            SHAP values)
+#   stn      the station name of each element of v
+#   year     the year of each element of v
+#   reg      the region ("1", "2" or "3") of each element of v
+# Output
+#   a list of four numeric vectors, each the length of v:
+#     spatial   the station means, centred on the grand mean
+#     global    the year effect after the station means
+#     regional  each region's departure from the year effect
+#     station   what is left at one station in one year
 four_parts <- function(v, stn, year, reg) {
   ry <- paste(reg, year)
   f1 <- fitted(lm(v ~ factor(stn)))
@@ -320,6 +437,18 @@ four_parts <- function(v, stn, year, reg) {
 
 # The six parts of fig3: the regional piece is split by region.
 PARTS <- c("ab", "tr_global", "tr_1", "tr_2", "tr_3", "st")
+
+# Picks one of the six parts out of the result of four_parts().
+#
+# Inputs
+#   q        the list returned by four_parts()
+#   k        the key of the part, one of PARTS: "ab" (spatial distribution), "tr_global"
+#            (global trajectory), "tr_1", "tr_2", "tr_3" (regional trajectory of DBO 1, 2, 3)
+#            or "st" (station trajectory)
+#   reg      the region ("1", "2" or "3") of each element of the vector q was made from
+# Output
+#   a numeric vector the length of that vector: the part's value on every row. For tr_1 to
+#   tr_3 it is the regional part on that region's rows and zero elsewhere.
 part_of <- function(q, k, reg) {
   switch(
     k,
@@ -332,14 +461,27 @@ part_of <- function(q, k, reg) {
   )
 }
 
-# sum of squares of one vector in each of the six parts
+# Sums of squares of one vector in each of the six parts.
+#
+# Inputs
+#   v        a numeric vector, one value per station-year row (observed values or errors)
+#   stn      the station name of each element of v
+#   year     the year of each element of v
+#   reg      the region ("1", "2" or "3") of each element of v
+# Output
+#   a numeric vector of six sums of squares, in the order of PARTS
 part_ss <- function(v, stn, year, reg) {
   q <- four_parts(v, stn, year, reg)
   map_dbl(PARTS, function(k) sum(part_of(q, k, reg)^2))
 }
 
-# A taxon is scored only if its test block leaves >= MIN_RESID_DF residual degrees of freedom
-# after the station and region:year effects.
+# Says whether a taxon is scored: its test block must leave >= MIN_RESID_DF residual degrees
+# of freedom after the station and region:year effects.
+#
+# Inputs
+#   t        the predictions of one taxon and one model, with columns stn, DBOreg and year
+# Output
+#   TRUE or FALSE
 scored <- function(t) {
   nrow(t) - (n_distinct(t$stn) + n_distinct(paste(t$DBOreg, t$year))) >=
     MIN_RESID_DF
@@ -350,7 +492,20 @@ scored <- function(t) {
 # Skill of every model in each of the six parts, pooled over the scored taxa:
 #   skill = 1 - SSE / SS_obs
 # SSE is the sum of squares of the error (observed - predicted) in that part and SS_obs that of
-# the observations. n_taxa is the number of taxa scored.
+# the observations, each summed over the taxa before the ratio is taken.
+#
+# Inputs
+#   preds    the predictions table from fit_response(): one row per test row and model, with
+#            columns rung, model, taxon, stn, DBOreg, year, y (observed) and p (predicted)
+# Output
+#   a tibble with one row per rung, model and part, and columns
+#     rung      as in preds
+#     model     as in preds
+#     part      one of PARTS
+#     n_taxa    the number of taxa scored
+#     SSE       the error sum of squares in that part, summed over taxa
+#     SS_obs    the observed sum of squares in that part, summed over taxa
+#     skill     1 - SSE / SS_obs
 skill_of <- function(preds) {
   preds %>%
     group_split(rung, model) %>%
@@ -377,7 +532,14 @@ skill_of <- function(preds) {
     select(rung, model, part, n_taxa, SSE, SS_obs, skill)
 }
 
-# best = the model with the highest skill in that part (the model drawn in fig3)
+# Marks the best model in each cell of fig3: the one with the highest skill in that rung and
+# part.
+#
+# Inputs
+#   skill    the skill table from skill_of()
+# Output
+#   the same table with one more column, best: TRUE for the best model in each rung and part,
+#   FALSE for the others
 best_per_cell <- function(skill) {
   skill %>%
     group_by(rung, part) %>%
@@ -393,7 +555,19 @@ best_per_cell <- function(skill) {
 # with bias = mean(predicted) - mean(observed) on the modelled scale. Pooled over a rung's taxa
 # as a ratio of sums, so a rare taxon with a near-zero mean cannot inflate the percentage:
 #   pct    = 100 * sum(n * bias) / sum(n * mean observed)
-#   share  = percent of the total squared error carried by the bias
+#
+# Inputs
+#   preds    the predictions table from fit_response(): one row per test row and model, with
+#            columns rung, model, taxon, stn, DBOreg, year, y (observed) and p (predicted)
+# Output
+#   a tibble with one row per rung and model, and columns
+#     rung      as in preds
+#     model     as in preds
+#     bias      mean predicted - mean observed on the modelled scale, pooled over the scored
+#               taxa
+#     obs       the mean observed value on the modelled scale, pooled likewise
+#     pct       the bias in percent of the observed mean, 100 * bias / obs
+#     share     the percent of the total squared error carried by the bias
 bias_of <- function(preds) {
   preds %>%
     group_split(rung, model) %>%
@@ -428,6 +602,18 @@ bias_of <- function(preds) {
 
 # The four parts (four_parts()) of the observed and the predicted value on every test row, for
 # every model and taxon. Drawn in fig2, which explains the decomposition on one series.
+#
+# Inputs
+#   preds    the predictions table from fit_response(): one row per test row and model, with
+#            columns rung, model, taxon, stn, DBOreg, year, y (observed) and p (predicted)
+# Output
+#   a tibble with one row per test row and model, and columns
+#     rung, model, taxon, stn, DBOreg, year, y, p
+#               as in preds
+#     y_spatial, y_global, y_regional, y_station
+#               the four parts of the observed value, computed within each model and taxon
+#     p_spatial, p_global, p_regional, p_station
+#               the four parts of the predicted value, likewise
 parts_of_rows <- function(preds) {
   preds %>%
     group_split(rung, model, taxon) %>%
@@ -451,16 +637,40 @@ parts_of_rows <- function(preds) {
 
 # Trajectories ------------------------------------------------------------------------
 
+# Skill of one plotted trajectory over the test years. Unlike skill_of(), the observed sum of
+# squares is taken around the series' own mean.
+#
+# Inputs
+#   o        the observed series, one value per test year
+#   p        the predicted series, for the same years
+# Output
+#   a single number, 1 - sum((o - p)^2) / sum((o - mean(o))^2)
+traj_skill <- function(o, p) 1 - sum((o - p)^2) / sum((o - mean(o))^2)
+
 # The observed and predicted trajectories of a single-series response (total biomass, richness),
 # for every model, as drawn in fig5. Observed in both blocks, predicted in the test block only.
 # Each block is decomposed on its own, as in the skill, so the test-block numbers match it.
 #
-#   panel  Global (all stations) or DBO 1-3 (that region's stations)
-#   view   trajectory: the global piece for Global, the regional piece for a region
-#          mean: the plain mean of the panel's stations, nothing removed
-#   skill  1 - SSE / SS_obs of the plotted series over the test years
-traj_skill <- function(o, p) 1 - sum((o - p)^2) / sum((o - mean(o))^2)
-
+# Inputs
+#   d        the response table, one row per station, year and taxon, with columns
+#            StationNme, DataYear, taxon and `col` (a single-series response has one taxon)
+#   col      the name of the value column in d (a string: "biomass" or "richness")
+#   resp     the function applied to `col` before modelling: fourth for biomass, identity
+#            for richness
+#   E        the list from setup_env(): env (the environmental table) and TM (the predictor
+#            lists)
+#   preds    the predictions table from fit_response() for the same response
+# Output
+#   a tibble with one row per model, panel, view, year and block, and columns
+#     model     one of MODELS
+#     panel     "Global" (all stations) or "DBO 1", "DBO 2", "DBO 3" (that region's stations)
+#     view      "trajectory": the global part for Global, the regional part for a region;
+#               "mean": the plain mean of the panel's stations, nothing removed
+#     year      the sampling year
+#     set       the block, "train" or "test"
+#     Observed  the observed series, averaged over the panel's stations
+#     Predicted the predicted series, averaged likewise; NA in the training block
+#     skill     traj_skill() of the series over the test years, repeated on every row
 trajectory_series <- function(d, col, resp, E, preds) {
   tr <- prep_response(d, col, resp, E)$tr
   stopifnot(nlevels(tr$taxon) == 1)
@@ -502,11 +712,19 @@ trajectory_series <- function(d, col, resp, E, preds) {
       bind_rows(
         r %>%
           group_by(year, set) %>%
-          summarise(Observed = mean(o), Predicted = mean(q), .groups = "drop") %>%
+          summarise(
+            Observed = mean(o),
+            Predicted = mean(q),
+            .groups = "drop"
+          ) %>%
           mutate(view = "trajectory"),
         r %>%
           group_by(year, set) %>%
-          summarise(Observed = mean(y), Predicted = mean(p), .groups = "drop") %>%
+          summarise(
+            Observed = mean(y),
+            Predicted = mean(p),
+            .groups = "drop"
+          ) %>%
           mutate(view = "mean")
       ) %>%
         mutate(panel = pn)
@@ -527,6 +745,25 @@ trajectory_series <- function(d, col, resp, E, preds) {
 # the same forest fit_response() fits (same rows, terms, seed and trees), so p equals the saved
 # rf_dynamic prediction. Background = the training rows. Each prediction splits exactly into a
 # baseline plus one value per feature, p = base + sum(phi). Drawn as fig6 and figS3.
+#
+# Inputs
+#   d        the response table, one row per station, year and taxon, with columns
+#            StationNme, DataYear, taxon and `col` (a single-series response has one taxon)
+#   col      the name of the value column in d (a string: "biomass" or "richness")
+#   resp     the function applied to `col` before modelling: fourth for biomass, identity
+#            for richness
+#   E        the list from setup_env(): env (the environmental table) and TM (the predictor
+#            lists)
+# Output
+#   a tibble with one row per test row and predictor, and columns
+#     stn       the station name
+#     DBOreg    the region ("1", "2" or "3")
+#     year      the sampling year
+#     y         the observed value, on the modelled scale
+#     p         rf_dynamic's prediction, on the modelled scale
+#     base      the baseline, the same on every row
+#     feature   the predictor's name (Latitude and Longitude separately)
+#     phi       its SHAP value on that row
 shap_rf_dynamic <- function(d, col, resp, E) {
   terms <- E$TM$rf_dynamic
   tt <- prep_response(d, col, resp, E)
@@ -569,17 +806,25 @@ shap_rf_dynamic <- function(d, col, resp, E) {
 # p = base + sum_j phi_j, with latitude and longitude summed into one variable, Position. Every
 # part is a linear projection g of the test block (for a region, restricted to its rows), so
 # g(p) = sum_j g(phi_j) and the constant baseline drops out. A part's skill then splits exactly
-# across variables:
-#   skill = sum_j [ 2<g(y), g(phi_j)> - <g(phi_j), g(p)> ] / ||g(y)||^2
-# A positive contribution moves the predicted part toward the observed one, a negative one away.
+# across variables. A positive contribution moves the predicted part toward
+# the observed one, a negative one away.
 #
 # The bias is a mean, which is linear too, but a mean keeps constants, so the baseline stays in
 # as a term of its own (var "Baseline"): the bias the forest would have with every variable at
 # its training average. As a percent of the observed mean, the scale of figS1:
 #   bias = (base - mean(y)) + sum_j mean(phi_j)
 #
-# Returns one row per part and variable: total is the part's skill (for part "bias", the bias
-# in percent) and contrib each variable's share of it; the contributions add up to total.
+# Inputs
+#   sh       the SHAP table from shap_rf_dynamic()
+#   preds    the predictions table from fit_response() for the same response, used only to
+#            check that the SHAP forest's predictions equal the saved rf_dynamic ones
+# Output
+#   a tibble with one row per part and variable, and columns
+#     part      one of PARTS, or "bias"
+#     total     the part's skill; for part "bias", the bias in percent of the observed mean
+#     var       the variable (Latitude and Longitude summed into Position); part "bias" also
+#               has "Baseline"
+#     contrib   the variable's share of total; within a part the contributions add up to total
 shap_attribution <- function(sh, preds) {
   x <- sh %>%
     mutate(
@@ -627,13 +872,27 @@ shap_attribution <- function(sh, preds) {
 
 # Saving ------------------------------------------------------------------------------
 
-# save one result table as data/<name>_<what>.rds
+# Saves one result table.
+#
+# Inputs
+#   x        the object to save, usually a tibble
+#   name     the response's file name, e.g. "total_biomass"
+#   what     the kind of result, e.g. "trajectories"
+# Output
+#   nothing returned; writes data/<name>_<what>.rds
 save_result <- function(x, name, what) {
   saveRDS(x, sprintf("data/%s_%s.rds", name, what))
 }
 
-# save data/<name>_preds.rds, data/<name>_skill.rds (with the best model per part) and
-# data/<name>_bias.rds
+# Saves the three standard tables of one response: its predictions, its skill (with the best
+# model per part, from skill_of() and best_per_cell()) and its bias (from bias_of()).
+#
+# Inputs
+#   res      the list returned by fit_response()
+#   name     the response's file name, e.g. "total_biomass"
+# Output
+#   nothing returned; writes data/<name>_preds.rds, data/<name>_skill.rds and
+#   data/<name>_bias.rds
 save_response <- function(res, name) {
   save_result(res$preds, name, "preds")
   save_result(best_per_cell(skill_of(res$preds)), name, "skill")

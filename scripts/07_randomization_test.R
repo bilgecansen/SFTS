@@ -69,7 +69,7 @@ RESP <- list(
 )
 TT <- map(RESP, ~ prep_response(.x$d, .x$col, .x$resp, E))
 
-# ---- one model's test-block predictions, as in fit_response() ----------------------------------
+# ---- one model's test-block predictions, as in fit_response() ----------------
 predict_one <- function(mod, tr, te, threads = 0) {
   p <- if (startsWith(mod, "rf_")) {
     terms <- switch(
@@ -112,8 +112,13 @@ predict_one <- function(mod, tr, te, threads = 0) {
   )
 }
 
-# ---- observed skill and the winning model of each cell, from 02-05 ------------------------------
-RESPONSES <- c("family_biomass", "class_biomass", "total_biomass", "alpha_richness")
+# ---- observed skill and the winning model of each cell, from 02-05 -----------
+RESPONSES <- c(
+  "family_biomass",
+  "class_biomass",
+  "total_biomass",
+  "alpha_richness"
+)
 saved <- map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_preds.rds", .x))) %>%
   filter(holdout == "Train/test")
 best <- map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_skill.rds", .x))) %>%
@@ -134,7 +139,7 @@ for (k in seq_len(nrow(NEED))) {
   stopifnot(nrow(m) == nrow(f), max(abs(m$p.x - m$p.y)) < 1e-8)
 }
 
-# ---- randomized skills ---------------------------------------------------------------------------
+# ---- randomized skills -------------------------------------------------------
 one_shuffle <- function(i) {
   set.seed(10000 + i)
   map_dfr(seq_len(nrow(NEED)), function(k) {

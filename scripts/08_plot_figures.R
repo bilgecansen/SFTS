@@ -60,6 +60,9 @@ if (!all(FIGS %in% ALL)) {
 }
 want <- function(...) any(as.character(c(...)) %in% FIGS)
 
+# figures/ is not in the repository, so a fresh copy has to make it
+dir.create("figures", showWarnings = FALSE)
+
 # The saved tables of the four single-response scripts (02-05), stacked in this order
 RESPONSES <- c(
   family = "family_biomass",

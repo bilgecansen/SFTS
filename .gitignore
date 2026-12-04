@@ -1,17 +1,25 @@
-.Rproj.user
+# The repository holds only what is needed to replicate the analysis: the scripts, the four
+# input tables they start from, the README and the RStudio project file. Everything else stays
+# local: the outputs in data/*.rds and figures/ (made by the scripts), docs/, archive/ and the
+# data-building code in local/.
+
+/*
+!/.gitignore
+!/README.md
+!/SFTS.Rproj
+!/scripts/
+!/data/
+
+/data/*
+!/data/dbo_env.csv
+!/data/dbo_family.csv
+!/data/dbo_class.csv
+!/data/dbo_richness.csv
+
+# iCloud conflict copies ("functions 2.R") and R and macOS clutter
+* [0-9].*
 .Rhistory
 .RData
 .Ruserdata
-figures/*.key
-figures/plots_sim.rds
-
-data_bbs.rds
-data_env.rds
-data_prism.rds
-prismdata/
-alt/
+.Rproj.user
 .DS_Store
-**/.DS_Store
-
-# local-only build code (raw sources -> data/*.csv)
-local/

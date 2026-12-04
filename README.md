@@ -28,7 +28,7 @@ Everything the analysis reads is in four CSV files in `data/`. They join on `Sta
 | `Ammonia`, `Phosphate`, `NiTriTra`, `Silicate` | ammonium, phosphate, nitrite + nitrate and silicate |
 | `phigte5` | percentage of sediment finer than 5 phi (mud) |
 | `TOC`, `cn` | sediment total organic carbon and carbon:nitrogen ratio |
-| `breakup` | day of year on which the winter's sea ice cover ended |
+| `breakup` | ice breakup: the day of year on which the winter's sea ice cover ended |
 
 **Biomass** in `dbo_family.csv` and `dbo_class.csv` is in grams carbon, as in the NOAA workbooks, untransformed. Zeros are kept as observed absences. The analysis models the fourth root.
 
@@ -36,15 +36,15 @@ Everything the analysis reads is in four CSV files in `data/`. They join on `Sta
 
 The CSVs were built from the NOAA DBO benthic infauna and environmental workbooks and from the NSIDC Sea Ice Index daily sea ice concentration (G02135, 25 km grid), 1 September 1999 to 31 December 2019. The preparation code is not part of this repository.
 
-- **Station-years.** The scripts use grabs from SWL cruises at DBO 1–3 stations. Stations DBO2.7, BCL6C and UTBS2A are excluded, as are the late-starting stations SEC2–SEC8 and the sparsely sampled years 2008 and 2010. Grabs missing any environmental variable are dropped, which removes 2002.
+- **Station-years.** The scripts use grabs from SWL cruises at DBO 1–3 stations. Stations DBO2.7, BCL6C and UTBS2A are excluded, as are the late-starting stations SEC2–SEC8 and the years 2008 and 2010, when the nutrients are missing at most stations and only 5 and 6 of the 16 stations have every environmental variable. Grabs missing any environmental variable are dropped, which removes 2002, when the nutrients are missing at every station. There was no SWL cruise in 2009.
 - **Families and classes.** A taxon is kept at a station if it had biomass in at least 5 years there. It is kept in the data if at least 5 stations remain. Of the ten NOAA class columns, the residual `Others` bin is excluded and Echinoidea fails the filter, leaving eight classes.
 - **Total biomass** is the NOAA `TotGC` column, the sum of all ten class columns.
 - **Family richness** is the number of families with biomass above zero in the grab, counted over all 226 families in the NOAA data, not only the 57 retained ones.
-- **Breakup.** Daily concentration is extracted at each station. For a cruise in year *t*, the ice year runs from 1 September of *t* − 1 to 31 August of *t*. Breakup is the day of year after the last day of the longest continuous run of days at 15% concentration or more. Two station-years with no ice at all (SLIP1 and SLIP2 in 2018) take the station's 2000–2019 median.
+- **Ice breakup.** Daily concentration is extracted at each station. For a cruise in year *t*, the ice year runs from 1 September of *t* − 1 to 31 August of *t*. Ice breakup is the day of year after the last day of the longest continuous run of days at 15% concentration or more. Two station-years with no ice at all (SLIP1 and SLIP2 in 2018) take the station's 2000–2019 median.
 
 ## Pipeline
 
-Run the scripts in order from the project root. Everything except the randomization test (07) takes about a minute; 07 takes about 37 minutes on 12 cores.
+Run the scripts in order from the project root. Everything except the randomization test (07) takes about a minute; 07 takes about 37 minutes on 12 cores. The repository holds only the scripts and the four input tables: every `.rds` file in `data/` and everything in `figures/` is made by the scripts.
 
 ```bash
 for f in scripts/0*_*.R; do Rscript "$f"; done
@@ -71,7 +71,7 @@ The five models differ only in how the environment enters:
 |---|---|---|
 | RF static | station means of the environment | each year's raw values in the same slots |
 | RF dynamic | raw yearly values | raw yearly values |
-| RF decomposed | spatial, global, regional and residual parts, plus breakup's three temporal parts | the same parts |
+| RF decomposed | spatial, global, regional and residual parts, plus ice breakup's three temporal parts | the same parts |
 | GAM static | station means of the environment | each year's raw values in the same slots |
 | GAM dynamic | raw yearly values, plus a smooth of position | raw yearly values |
 
@@ -98,8 +98,3 @@ The five models differ only in how the environment enters:
 ## Requirements
 
 R with the packages `tidyverse`, `ranger`, `mgcv`, `treeshap`, `sf`, `rnaturalearth`, `rnaturalearthdata` and `patchwork`.
-
-## Other folders
-
-- `docs/` holds the methods write-ups: decomposing prediction error (`prediction_decomposition.qmd`, rendered to PDF and Word), and how the SHAP attribution in figures 6 and S3 is calculated (`shap_attribution.qmd`, rendered to PDF and Word).
-- `archive/` holds earlier exploratory analyses that are not part of this pipeline. Community turnover (beta richness, generalized dissimilarity models; the former figure 5) was archived on 2026-12-01: `archive/scripts/06_fit_beta_richness.R` fits it and `archive/scripts/plot_beta_richness.R` draws it, using the packages `gdm` and `vegan`.
